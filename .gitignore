@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-electron/
+release/
+build/icon.iconset/
+.DS_Store
+*.dmg
+*.zip
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.env
+.env.*

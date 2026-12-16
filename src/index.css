@@ -1,0 +1,147 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+  --felt-bg: #11221c;
+  --panel-dark: #161f24;
+  --card-surface: #1e2930;
+  --card-hover: #24323b;
+  --balatro-red: #fe5f55;
+  --balatro-red-lip: #a82e26;
+  --balatro-blue: #009dff;
+  --balatro-blue-lip: #005c99;
+  --balatro-green: #4bc292;
+  --balatro-green-lip: #267353;
+  --balatro-gold: #f3b958;
+  --balatro-gold-lip: #9e6d1a;
+  --balatro-purple: #8867a5;
+  --balatro-purple-lip: #523869;
+}
+
+@layer components {
+  /* Global Balatro Font Utility Class */
+  .font-balatro {
+    font-family: 'Jersey 10', monospace;
+    letter-spacing: 0.04em;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.65);
+  }
+}
+
+/* Custom Sleek macOS Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+/* macOS Titlebar drag regions */
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Rich Balatro Casino Felt Backdrop */
+.balatro-backdrop {
+  background-color: #0e1c17;
+  background-image:
+    radial-gradient(circle at 18% 20%, rgba(29, 86, 62, 0.45) 0%, transparent 55%),
+    radial-gradient(circle at 85% 80%, rgba(169, 50, 38, 0.18) 0%, transparent 50%),
+    radial-gradient(circle at 50% 50%, rgba(0, 157, 255, 0.08) 0%, transparent 70%),
+    radial-gradient(circle at center, transparent 40%, rgba(5, 10, 12, 0.75) 100%);
+}
+
+/* Subtle CRT Scanline Overlay (Zero CPU cost, pointer-events-none) */
+.crt-overlay {
+  background: linear-gradient(
+    rgba(18, 16, 16, 0) 50%, 
+    rgba(0, 0, 0, 0.05) 50%
+  );
+  background-size: 100% 4px;
+  pointer-events: none;
+}
+
+/* Tactile 3D Balatro Card */
+.balatro-card {
+  background: linear-gradient(180deg, #233038 0%, #1b252b 100%);
+  border: 2px solid #32434f;
+  box-shadow: 
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 4px 0 #0b1013,
+    0 6px 12px rgba(0, 0, 0, 0.35);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
+  will-change: transform;
+}
+
+.balatro-card:hover {
+  transform: translateY(-2px);
+  border-color: #4f687a;
+  box-shadow: 
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 6px 0 #0b1013,
+    0 10px 20px rgba(0, 0, 0, 0.5);
+}
+
+/* Inactive / Disabled Card */
+.balatro-card-disabled {
+  background: #141c20;
+  border: 2px solid #202b33;
+  opacity: 0.65;
+  box-shadow: 0 2px 0 #0b1013;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+.balatro-card-disabled:hover {
+  opacity: 0.85;
+}
+
+/* Legendary / Core Mod Card (Steamodded) Gold Edition Border */
+.balatro-card-core {
+  background: linear-gradient(135deg, #2a2419 0%, #1d262b 65%);
+  border: 2px solid #f3b958;
+  box-shadow: 
+    inset 0 1px 0 rgba(255, 230, 160, 0.3),
+    0 4px 0 #5e400e,
+    0 6px 14px rgba(243, 185, 88, 0.15);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
+  will-change: transform;
+}
+.balatro-card-core:hover {
+  transform: translateY(-2px);
+  box-shadow: 
+    inset 0 1px 0 rgba(255, 230, 160, 0.45),
+    0 6px 0 #5e400e,
+    0 10px 22px rgba(243, 185, 88, 0.3);
+}
+
+/* Physical 3D Balatro Button */
+.btn-tactile {
+  position: relative;
+  border: 2px solid rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+.btn-tactile:hover {
+  filter: brightness(1.08);
+}
+.btn-tactile:active {
+  transform: translateY(2px);
+}
