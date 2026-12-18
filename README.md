@@ -2,14 +2,34 @@
 
 By **[@05digit](https://www.05dig.it)**
 
-A standalone macOS desktop mod manager and launcher for **Balatro**, designed to eliminate macOS-specific Lovely injection and Gatekeeper headaches behind a tactile Balatro HUD interface.
+A standalone, open-source macOS desktop mod manager and launcher for **Balatro**, designed to eliminate macOS-specific Lovely injection and Gatekeeper headaches behind a tactile Balatro HUD interface.
+
+![JimboOS Balatro Mod Manager](docs/screenshot.png)
+
+---
+
+## Download & Install (macOS)
+
+Grab the latest build from **[GitHub Releases](https://github.com/05digit/jimbo-os/releases/latest)**:
+
+| Mac Architecture | Download File |
+| :--- | :--- |
+| **Apple Silicon (`M1` / `M2` / `M3` / `M4+`)** | `JimboOS-<version>-arm64.dmg` (or `-arm64.zip`) |
+| **Intel (`x86_64`)** | `JimboOS-<version>-x64.dmg` (or `-x64.zip`) |
+
+1. Open the `.dmg` and drag **JimboOS.app** into `/Applications`.
+2. **Gatekeeper (First Launch):** Packaged builds are unsigned (`identity: null`). If macOS blocks the app or shows an *"app is damaged"* prompt, run:
+   ```bash
+   xattr -cr /Applications/JimboOS.app
+   ```
+3. Launch **JimboOS**, click **Install** next to **Lovely** and **Steamodded**, and hit **Play Modded** (or **Launch Vanilla**).
 
 ---
 
 ## Features
 
-- **Zero Game-File Modification (macOS Native):** Automatically detects `Balatro.app` (Steam or standalone) and launches modded runs via `DYLD_INSERT_LIBRARIES` without altering binaries inside `Balatro.app`.
-- **1-Click Core Setup & Updates:** Downloads, installs, and checks for updates to [Lovely Injector](https://github.com/ethangreen-dev/lovely-injector) (`liblovely.dylib` for Apple Silicon `arm64` / Intel `x86_64`) and [Steamodded](https://github.com/Steamodded/smods), automatically stripping macOS `com.apple.quarantine` attributes.
+- **Zero Game-File Modification (macOS Native):** Automatically detects `Balatro.app` (Steam or standalone) and launches via LaunchServices (`open --arch`) with `DYLD_INSERT_LIBRARIES` without altering binaries inside `Balatro.app`.
+- **1-Click Core Setup & Updates:** Downloads, installs, and checks for updates to [Lovely Injector](https://github.com/ethangreen-dev/lovely-injector) (`liblovely.dylib`, auto-verifying Apple Silicon vs Intel slices) and [Steamodded](https://github.com/Steamodded/smods), stripping macOS `com.apple.quarantine` attributes automatically.
 - **Loadout Management:**
   - Toggle installed mods cleanly between `~/Library/Application Support/Balatro/Mods` and `DisabledMods`.
   - Filter by `All`, `Active`, `Disabled`, `Core & APIs`, or `Updates` (when catalog updates exist), plus `Enable All`, `Disable All` (preserving Steamodded), `Update All`, `Copy Mod List`, and `Import Mod List`.
@@ -25,11 +45,11 @@ A standalone macOS desktop mod manager and launcher for **Balatro**, designed to
 
 ---
 
-## Prerequisites
+## Prerequisites (For Building From Source)
 
 - macOS (Apple Silicon `arm64` or Intel `x86_64`)
 - [Balatro](https://store.steampowered.com/app/2379780/Balatro/) (Steam or standalone `.app`)
-- Node.js 20+ (if building from source)
+- Node.js 20+
 
 ---
 
@@ -41,6 +61,10 @@ cd jimbo-os
 
 # Install dependencies
 npm install
+
+# Run unit tests & typecheck
+npm test
+npx tsc --noEmit
 
 # Run in development mode (Vite + Electron HMR)
 npm run dev
@@ -63,20 +87,14 @@ npm run install:app
 npm run package:dmg
 ```
 
-> **macOS Gatekeeper Note:** Packaged builds are unsigned (`identity: null`). If macOS blocks a prebuilt `.app` with a Gatekeeper warning or "damaged app" prompt, run:
-> ```bash
-> xattr -cr /Applications/JimboOS.app
-> ```
-> or build directly from source via `npm run install:app`.
-
 ---
 
 ## AI Development & Audit Transparency
 
 This project was built through human-directed AI-assisted development:
 
-- **Human Role:** Original concept and macOS modding requirements, iterative UX/visual direction (including removing cluttered/AI-slop UI patterns in favor of a focused Balatro HUD), hands-on bug reporting/crash diagnosis, and repository direction.
-- **AI Assistance:** Initial implementation and UI iterations were primarily generated with Google Antigravity, followed by a full security, dependency, data-integrity, and repository-hygiene audit performed by **Gemini 4 Hydrogen** before open-sourcing (adding DOMPurify HTML sanitization, strict Electron CSP, navigation/URL scheme restrictions, archive extraction bounds and `manifest.json` path-traversal sanitization, removing synthetic catalog entries, and stripping committed binary artifacts).
+- **Human Role:** Original concept (born from older Mac mod loaders breaking or going unmaintained), iterative UX/visual direction (stripping cluttered UI patterns in favor of a clean Balatro HUD), real-world bug/crash debugging, and release management.
+- **AI Assistance:** Initial implementation and UI iterations were primarily generated with Google Antigravity, followed by security, dependency, data-integrity, and Apple Silicon launch audits performed with Gemini Hydrogen (adding DOMPurify HTML sanitization, strict Electron CSP/sandboxing, navigation/URL scheme restrictions, archive extraction bounds, LaunchServices `--arch` / Rosetta protection, and stripping committed binary artifacts).
 
 ---
 

@@ -1,0 +1,56 @@
+name: Bug Report
+description: Report a bug or launch issue in JimboOS
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report an issue! Filling in your Mac specs makes it much faster to reproduce and fix.
+  - type: input
+    id: version
+    attributes:
+      label: JimboOS Version
+      description: e.g. v1.0.1
+      placeholder: v1.0.1
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Mac Architecture
+      options:
+        - Apple Silicon (M1 / M2 / M3 / M4 - arm64)
+        - Intel (x86_64)
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS Version
+      placeholder: e.g. macOS 15.3 / Sequoia / Tahoe
+    validations:
+      required: true
+  - type: dropdown
+    id: launch_mode
+    attributes:
+      label: Launch Mode
+      options:
+        - Play Modded
+        - Launch Vanilla
+        - Inside JimboOS app UI
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug or unexpected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: mods_logs
+    attributes:
+      label: Installed Mods / Lovely Logs (Optional)
+      description: Paste "Copy Mod List" output or snippets from ~/Library/Application Support/Balatro/Mods/lovely/log/.
+      render: text

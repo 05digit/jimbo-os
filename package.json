@@ -25,7 +25,8 @@
     "package:app": "npm run build && electron-builder --mac --dir",
     "package:dmg": "npm run build && electron-builder --mac dmg",
     "install:app": "npm run package:app && rm -rf /Applications/JimboOS.app && cp -R release/mac-arm64/JimboOS.app /Applications/JimboOS.app && xattr -cr /Applications/JimboOS.app",
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node scripts/test.mjs"
   },
   "build": {
     "appId": "com.jimboos.balatro",
