@@ -89,7 +89,6 @@
     0 4px 0 #0b1013,
     0 6px 12px rgba(0, 0, 0, 0.35);
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
-  will-change: transform;
 }
 
 .balatro-card:hover {
@@ -122,7 +121,6 @@
     0 4px 0 #5e400e,
     0 6px 14px rgba(243, 185, 88, 0.15);
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
-  will-change: transform;
 }
 .balatro-card-core:hover {
   transform: translateY(-2px);
@@ -144,4 +142,19 @@
 }
 .btn-tactile:active {
   transform: translateY(2px);
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.toast-enter {
+  animation: toastSlideIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

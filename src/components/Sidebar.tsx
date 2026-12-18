@@ -99,7 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   return (
-    <aside className="w-[255px] shrink-0 h-full p-3 flex flex-col gap-2.5 select-none bg-[#161f24]/95 backdrop-blur-xl border-r border-white/10 z-20">
+    <aside className="w-[255px] shrink-0 h-full p-3 flex flex-col gap-2.5 select-none bg-[#151d22] border-r border-white/10 z-20">
       {/* 1. Top Safe Area + Brand Header */}
       <div className="flex flex-col shrink-0">
         {/* Dedicated Draggable Traffic-Light Spacer */}
@@ -136,7 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Center: Multiplication Operator */}
-        <span className="font-balatro text-2xl text-[#fe5f55] font-bold select-none animate-pulse">
+        <span className="font-balatro text-2xl text-[#fe5f55] font-bold select-none">
           ×
         </span>
 

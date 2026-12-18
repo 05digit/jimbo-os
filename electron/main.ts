@@ -16,6 +16,7 @@ import type {
   ModDetails,
 } from '../src/types';
 import allCommunityModsData from '../src/assets/all-community-mods.json';
+import { parseDependencyToken } from '../src/utils/dependencies';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -42,6 +43,63 @@ const getLovelyDylibPath = () => path.join(getLovelyDir(), 'liblovely.dylib');
 const MAX_ZIP_ENTRIES = 5000;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 512 * 1024 * 1024; // 512 MiB
 const FETCH_TIMEOUT_MS = 25_000;
+
+// Pre-index community GitHub mods for O(1) lookup by name or id
+const communityModByKey = new Map<string, any>();
+for (const entry of allCommunityModsData as any[]) {
+  if (entry?.name) {
+    const k = String(entry.name).toLowerCase();
+    if (!communityModByKey.has(k)) communityModByKey.set(k, entry);
+  }
+  if (entry?.id) {
+    const k = String(entry.id).toLowerCase();
+    if (!communityModByKey.has(k)) communityModByKey.set(k, entry);
+  }
+}
+
+// Cache base64-encoded mod icons keyed by full path + mtimeMs
+const modIconCache = new Map<string, { mtimeMs: number; dataUri: string }>();
+
+let cachedHostArm64: boolean | null = null;
+function isHostArm64(): boolean {
+  if (cachedHostArm64 !== null) return cachedHostArm64;
+  if (process.arch === 'arm64' || Boolean((process as any).runningUnderARM64Translation)) {
+    cachedHostArm64 = true;
+    return true;
+  }
+  try {
+    const res = execFileSync('sysctl', ['-n', 'hw.optional.arm64'], {
+      encoding: 'utf-8',
+      timeout: 1000,
+    }).trim();
+    cachedHostArm64 = res === '1';
+    return cachedHostArm64;
+  } catch {
+    cachedHostArm64 = false;
+    return false;
+  }
+}
+
+function getMachOArchs(filePath: string): string[] {
+  try {
+    const out = execFileSync('lipo', ['-archs', filePath], {
+      encoding: 'utf-8',
+      timeout: 2000,
+    });
+    return out.trim().split(/\s+/).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function execFileAsync(file: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+}
 
 function isSafeHttpUrl(rawUrl: unknown): rawUrl is string {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
@@ -140,9 +198,6 @@ function moveDirSync(src: string, dst: string) {
 }
 
 function removeQuarantine(targetPath: string) {
-  try {
-    execFileSync('xattr', ['-d', 'com.apple.quarantine', targetPath], { stdio: 'ignore' });
-  } catch {}
   try {
     execFileSync('xattr', ['-cr', targetPath], { stdio: 'ignore' });
   } catch {}
@@ -265,10 +320,8 @@ function createWindow() {
     show: false,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 16 },
-    vibrancy: 'under-window',
-    visualEffectState: 'active',
-    backgroundColor: '#00000000',
-    transparent: true,
+    backgroundColor: '#0e1c17',
+    transparent: false,
     title: 'Balatro Mods',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -379,7 +432,7 @@ async function installLovelyInternal(): Promise<InstallResult> {
     }
     const release = await res.json();
     const tagName = release.tag_name || 'latest';
-    const isArm = process.arch === 'arm64';
+    const isArm = isHostArm64();
     const assetTarget = isArm ? 'lovely-aarch64-apple-darwin.tar.gz' : 'lovely-x86_64-apple-darwin.tar.gz';
 
     const asset =
@@ -387,7 +440,7 @@ async function installLovelyInternal(): Promise<InstallResult> {
       release.assets?.find((a: any) => a.name.includes('apple-darwin') && a.name.endsWith('.tar.gz'));
 
     if (!asset || !asset.browser_download_url) {
-      throw new Error(`Could not find compatible release asset for macOS (${process.arch})`);
+      throw new Error(`Could not find compatible release asset for macOS (${isArm ? 'arm64' : 'x64'})`);
     }
 
     const tempTar = path.join(os.tmpdir(), `lovely-${Date.now()}.tar.gz`);
@@ -546,7 +599,7 @@ function registerIpcHandlers() {
       steamoddedInstalled,
       steamoddedVersion,
       steamoddedPath,
-      macArch: process.arch,
+      macArch: isHostArm64() ? 'arm64' : 'x64',
     };
   });
 
@@ -729,6 +782,21 @@ function registerIpcHandlers() {
         // pgrep exits non-zero when Balatro is not running
       }
 
+      const targetArch = isHostArm64() ? 'arm64' : 'x86_64';
+      const macOsDir = path.join(gamePath, 'Contents', 'MacOS');
+      let executable = '';
+      if (fs.existsSync(macOsDir)) {
+        const files = fs.readdirSync(macOsDir);
+        const binaryName = files.includes('love')
+          ? 'love'
+          : files.includes('Balatro')
+          ? 'Balatro'
+          : files[0] || 'love';
+        executable = path.join(macOsDir, binaryName);
+      }
+      const execArchs = executable && fs.existsSync(executable) ? getMachOArchs(executable) : [];
+      const launchArch = execArchs.includes(targetArch) ? targetArch : null;
+
       if (modded) {
         cleanCorruptMods();
         const lovelyDylib = getLovelyDylibPath();
@@ -736,48 +804,69 @@ function registerIpcHandlers() {
           return { success: false, error: 'Lovely Injector (liblovely.dylib) is missing. Click "Install" first.' };
         }
 
-        const macOsDir = path.join(gamePath, 'Contents', 'MacOS');
-        if (!fs.existsSync(macOsDir)) {
-          return { success: false, error: `Invalid Balatro.app: ${macOsDir} does not exist.` };
-        }
-
-        const files = fs.readdirSync(macOsDir);
-        let binaryName = 'love';
-        if (files.includes('love')) {
-          binaryName = 'love';
-        } else if (files.includes('Balatro')) {
-          binaryName = 'Balatro';
-        } else if (files.length > 0) {
-          binaryName = files[0];
-        }
-
-        const executable = path.join(macOsDir, binaryName);
-        if (!fs.existsSync(executable)) {
+        if (!executable || !fs.existsSync(executable)) {
           return { success: false, error: `Executable not found inside ${gamePath}.` };
         }
-        const parentDir = path.dirname(gamePath);
+
+        // Repair wrong-architecture liblovely.dylib (e.g., x86_64 dylib on Apple Silicon)
+        const dylibArchs = getMachOArchs(lovelyDylib);
+        if (dylibArchs.length > 0 && !dylibArchs.includes(targetArch)) {
+          const repairRes = await installLovelyInternal();
+          if (!repairRes.success) {
+            return {
+              success: false,
+              error: `Lovely architecture mismatch (expected ${targetArch}, found ${dylibArchs.join('/')}) and auto-repair failed: ${repairRes.error}`,
+            };
+          }
+        }
 
         removeQuarantine(lovelyDylib);
 
-        const child = spawn(executable, [], {
-          cwd: parentDir,
-          detached: true,
-          stdio: 'ignore',
-          env: {
-            ...process.env,
-            DYLD_INSERT_LIBRARIES: lovelyDylib,
-          },
-        });
-        child.unref();
+        // Prefer macOS LaunchServices (`open -n -a ... --arch ... --env ...`) so Balatro runs in its own foreground app coalition & triggers Game Mode instead of inheriting Electron/Rosetta
+        const openArgs = ['-n', '-a', gamePath];
+        if (launchArch) {
+          openArgs.push('--arch', launchArch);
+        }
+        openArgs.push('--env', `DYLD_INSERT_LIBRARIES=${lovelyDylib}`);
 
-        return { success: true, pid: child.pid };
-      } else {
-        // Safe execFile for vanilla launch
-        execFile('open', ['-a', gamePath], (err) => {
-          if (err) {
-            console.error('Failed to launch vanilla game:', err);
+        try {
+          await execFileAsync('open', openArgs);
+          return { success: true };
+        } catch (openErr) {
+          console.warn('LaunchServices open --env failed, falling back to sanitized spawn:', openErr);
+          const parentDir = path.dirname(gamePath);
+          const cleanEnv: NodeJS.ProcessEnv = { ...process.env, DYLD_INSERT_LIBRARIES: lovelyDylib };
+          for (const key of Object.keys(cleanEnv)) {
+            if (
+              key.startsWith('ELECTRON_') ||
+              key.startsWith('CHROME_') ||
+              key.startsWith('VITE_') ||
+              key === 'ORIGINAL_XDG_CURRENT_DESKTOP'
+            ) {
+              delete cleanEnv[key];
+            }
           }
-        });
+
+          const useArchWrapper = Boolean(launchArch && process.arch !== (launchArch === 'arm64' ? 'arm64' : 'x64'));
+          const spawnCmd = useArchWrapper ? '/usr/bin/arch' : executable;
+          const spawnArgs = useArchWrapper ? [`-${launchArch}`, executable] : [];
+
+          const child = spawn(spawnCmd, spawnArgs, {
+            cwd: parentDir,
+            detached: true,
+            stdio: 'ignore',
+            env: cleanEnv,
+          });
+          child.unref();
+
+          return { success: true, pid: child.pid };
+        }
+      } else {
+        const vanillaArgs = ['-a', gamePath];
+        if (launchArch) {
+          vanillaArgs.push('--arch', launchArch);
+        }
+        await execFileAsync('open', vanillaArgs);
         return { success: true };
       }
     } catch (err: any) {
@@ -828,25 +917,32 @@ function registerIpcHandlers() {
         } catch {}
       }
 
-      // Read local icon if present
+      // Read local icon if present (with mtime cache to avoid repeated PNG base64 encoding)
       const iconCandidates = ['icon.png', 'assets/icon.png', 'assets/1x/icon.png', 'icon.jpg'];
       for (const cand of iconCandidates) {
         const iconPath = path.join(fullPath, cand);
         if (fs.existsSync(iconPath)) {
           try {
-            const buf = fs.readFileSync(iconPath);
-            icon = `data:image/png;base64,${buf.toString('base64')}`;
+            const st = fs.statSync(iconPath);
+            const cached = modIconCache.get(iconPath);
+            if (cached && cached.mtimeMs === st.mtimeMs) {
+              icon = cached.dataUri;
+            } else {
+              const buf = fs.readFileSync(iconPath);
+              const mime = cand.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+              const dataUri = `data:${mime};base64,${buf.toString('base64')}`;
+              modIconCache.set(iconPath, { mtimeMs: st.mtimeMs, dataUri });
+              icon = dataUri;
+            }
             break;
           } catch {}
         }
       }
 
       if (!icon) {
-        const ghMatch = (allCommunityModsData as any[]).find(
-          (m: any) =>
-            (m.name && m.name.toLowerCase() === name.toLowerCase()) ||
-            (m.id && m.id.toLowerCase() === folderName.toLowerCase())
-        );
+        const ghMatch =
+          communityModByKey.get(name.toLowerCase()) ||
+          communityModByKey.get(folderName.toLowerCase());
         if (ghMatch?.icon) {
           icon = ghMatch.icon;
         }
@@ -986,6 +1082,11 @@ function registerIpcHandlers() {
       }
       if (fs.existsSync(p2)) {
         fs.rmSync(p2, { recursive: true, force: true });
+      }
+      for (const cacheKey of modIconCache.keys()) {
+        if (cacheKey.startsWith(p1 + path.sep) || cacheKey.startsWith(p2 + path.sep)) {
+          modIconCache.delete(cacheKey);
+        }
       }
       return { success: true };
     } catch (err: any) {
@@ -1377,11 +1478,9 @@ function registerIpcHandlers() {
     }
 
     if (!readmeText && !readmeHtml) {
-      const matchGH = (allCommunityModsData as any[]).find(
-        (m: any) =>
-          (m.name && m.name.toLowerCase() === (modName || '').toLowerCase()) ||
-          (m.id && m.id.toLowerCase() === (modId || '').toLowerCase())
-      );
+      const matchGH =
+        communityModByKey.get((modName || '').toLowerCase()) ||
+        communityModByKey.get((modId || '').toLowerCase());
       if (matchGH) {
         if (matchGH.readmeMarkdown) readmeText = matchGH.readmeMarkdown;
         if (!description && matchGH.description) description = matchGH.description;
@@ -1392,40 +1491,45 @@ function registerIpcHandlers() {
       }
     }
 
-    const resolvedDeps = dependenciesRaw.map((dep) => {
-      const cleanName = dep.split('-')[0] || dep;
-      const isSmods = cleanName.toLowerCase() === 'steamodded' || dep.toLowerCase().includes('steamodded');
-      const isLovely = cleanName.toLowerCase() === 'lovely' || dep.toLowerCase().includes('lovely');
+    const activeLowerSet = new Set(
+      fs.existsSync(modsDir) ? fs.readdirSync(modsDir).map((f) => f.toLowerCase()) : []
+    );
+    const disabledLowerSet = new Set(
+      fs.existsSync(disabledDir) ? fs.readdirSync(disabledDir).map((f) => f.toLowerCase()) : []
+    );
 
-      let installed = false;
-      let enabled = false;
+    const resolvedDeps = dependenciesRaw
+      .map((dep) => parseDependencyToken(dep).name)
+      .filter((depName) => depName && depName.toLowerCase() !== 'balatro')
+      .map((cleanName) => {
+        const cleanLower = cleanName.toLowerCase();
+        const isSmods = cleanLower === 'steamodded' || cleanLower === 'smods';
+        const isLovely = cleanLower === 'lovely' || cleanLower === 'lovelyinjector';
 
-      if (isLovely) {
-        installed = fs.existsSync(getLovelyDylibPath());
-        enabled = installed;
-      } else if (isSmods) {
-        const inMods = fs.existsSync(path.join(modsDir, 'Steamodded')) || fs.existsSync(path.join(modsDir, 'smods'));
-        const inDisabled = fs.existsSync(path.join(disabledDir, 'Steamodded')) || fs.existsSync(path.join(disabledDir, 'smods'));
-        installed = inMods || inDisabled;
-        enabled = inMods;
-      } else {
-        try {
-          const inMods = fs.existsSync(resolveSafeChildPath(modsDir, cleanName));
-          const inDisabled = fs.existsSync(resolveSafeChildPath(disabledDir, cleanName));
+        let installed = false;
+        let enabled = false;
+
+        if (isLovely) {
+          installed = fs.existsSync(getLovelyDylibPath());
+          enabled = installed;
+        } else if (isSmods) {
+          const inMods = activeLowerSet.has('steamodded') || activeLowerSet.has('smods');
+          const inDisabled = disabledLowerSet.has('steamodded') || disabledLowerSet.has('smods');
           installed = inMods || inDisabled;
           enabled = inMods;
-        } catch {
-          installed = false;
-          enabled = false;
+        } else {
+          const inMods = activeLowerSet.has(cleanLower);
+          const inDisabled = disabledLowerSet.has(cleanLower);
+          installed = inMods || inDisabled;
+          enabled = inMods;
         }
-      }
 
-      return {
-        name: isSmods ? 'Steamodded' : isLovely ? 'Lovely Injector' : cleanName,
-        installed,
-        enabled,
-      };
-    });
+        return {
+          name: isSmods ? 'Steamodded' : isLovely ? 'Lovely Injector' : cleanName,
+          installed,
+          enabled,
+        };
+      });
 
     return {
       id: modId,

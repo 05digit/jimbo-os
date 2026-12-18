@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   Search,
   Trash2,
@@ -16,9 +16,162 @@ import {
   findCatalogUpdateForMod,
   getInstalledModDependencyIssues,
   parseModListText,
+  type InstalledDependencyIssue,
 } from '../utils/dependencies';
 
 export type InstalledFilter = 'all' | 'active' | 'disabled' | 'core' | 'updates';
+
+interface InstalledCardProps {
+  mod: InstalledMod;
+  isBusy: boolean;
+  isUpdatingAll: boolean;
+  updatePkg?: ThunderstorePackage;
+  depIssues: InstalledDependencyIssue[];
+  onInspect: (modId: string) => void;
+  onUpdate: (e: React.MouseEvent, modId: string, pkg: ThunderstorePackage) => void;
+  onToggle: (e: React.MouseEvent, modId: string, currentEnabled: boolean) => void;
+  onDelete: (e: React.MouseEvent, modId: string) => void;
+  onFixDeps: (e: React.MouseEvent, mod: InstalledMod) => void;
+}
+
+const EMPTY_DEP_ISSUES: InstalledDependencyIssue[] = [];
+
+const InstalledCard = React.memo<InstalledCardProps>(({
+  mod,
+  isBusy,
+  isUpdatingAll,
+  updatePkg,
+  depIssues,
+  onInspect,
+  onUpdate,
+  onToggle,
+  onDelete,
+  onFixDeps,
+}) => {
+  const depSummary =
+    depIssues.length === 1
+      ? `${depIssues[0].status === 'disabled' ? 'Disabled' : 'Missing'}: ${depIssues[0].name}`
+      : depIssues.length > 1
+      ? `${depIssues.length} missing deps`
+      : '';
+  const depTooltip = depIssues.map((d) => `${d.name} (${d.status})`).join(', ');
+  const cardClass = mod.isFramework
+    ? 'balatro-card-core'
+    : mod.enabled
+    ? 'balatro-card'
+    : 'balatro-card-disabled';
+
+  return (
+    <div
+      onClick={() => onInspect(mod.id)}
+      className={`rounded-xl p-3 flex items-center justify-between gap-3.5 transition-all cursor-pointer ${cardClass}`}
+    >
+      {/* Left: 60x60 Thumbnail Icon */}
+      <div className="w-[60px] h-[60px] rounded-lg bg-black/40 border border-white/10 shrink-0 overflow-hidden flex items-center justify-center shadow-inner">
+        {mod.icon ? (
+          <img
+            src={mod.icon}
+            alt={mod.name}
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <JokerFallback name={mod.name} className="w-full h-full" />
+        )}
+      </div>
+
+      {/* Center: Metadata */}
+      <div className="flex-1 min-w-0 pr-1">
+        {/* Row 1: Name + Version + CORE / Dependency tags */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="font-semibold text-white text-[15px] truncate">{mod.name}</span>
+          <span className="font-balatro text-xs text-white/70 bg-black/40 px-2 py-0.5 rounded border border-white/10">
+            v{mod.version}
+          </span>
+          {mod.isFramework && (
+            <span className="font-balatro text-xs bg-[#f3b958]/20 text-[#f3b958] border border-[#f3b958]/40 px-2 py-0.5 rounded font-bold tracking-wider">
+              CORE
+            </span>
+          )}
+          {depIssues.length > 0 && (
+            <button
+              type="button"
+              onClick={(e) => onFixDeps(e, mod)}
+              disabled={isBusy}
+              title={`Click to resolve missing dependencies: ${depTooltip}`}
+              className="font-balatro text-[11px] bg-[#f3b958]/20 hover:bg-[#f3b958]/35 text-[#f3b958] border border-[#f3b958]/50 px-2 py-0.5 rounded flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              <span>{depSummary}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Row 2: by Author */}
+        <div className="text-xs text-white/50 mt-0.5">
+          by <span className="text-white/70 font-medium">{mod.author}</span>
+        </div>
+
+        {/* Row 3: Description */}
+        <p className="text-xs text-white/60 line-clamp-2 mt-1 leading-normal font-sans">
+          {mod.description}
+        </p>
+      </div>
+
+      {/* Right: Controls (Update if available + Tactile Toggle Switch + Delete) */}
+      <div className="flex items-center gap-2.5 shrink-0">
+        {updatePkg && (
+          <button
+            onClick={(e) => onUpdate(e, mod.id, updatePkg)}
+            disabled={isBusy || isUpdatingAll}
+            title={`Update to v${updatePkg.versions[0]?.version_number}`}
+            className="btn-tactile px-2.5 py-1 rounded-lg font-balatro [text-shadow:none] text-xs font-bold text-[#1a1204] bg-[#f3b958] hover:bg-[#e5a83a] border-b-2 border-[#9e6d1a] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+          >
+            {isBusy ? (
+              <Loader2 className="w-3 h-3 animate-spin text-black" />
+            ) : (
+              <Sparkles className="w-3 h-3 text-black" />
+            )}
+            Update
+          </button>
+        )}
+
+        {/* Chunky Tactile Toggle Switch (w-12 h-7) */}
+        <button
+          onClick={(e) => onToggle(e, mod.id, mod.enabled)}
+          disabled={isBusy}
+          title={mod.enabled ? 'Click to disable mod' : 'Click to enable mod'}
+          className={`w-12 h-7 rounded-lg transition-all relative p-0.5 cursor-pointer disabled:opacity-50 border-2 ${
+            mod.enabled
+              ? 'bg-[#4bc292] border-[#267353] shadow-[0_2px_0_#267353]'
+              : 'bg-[#151c20] border-white/15 shadow-[0_2px_0_rgba(0,0,0,0.5)]'
+          }`}
+        >
+          <div
+            className={`w-5 h-5 rounded-md bg-white shadow-md transform transition-transform ${
+              mod.enabled ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
+
+        {/* Delete Button */}
+        <button
+          onClick={(e) => onDelete(e, mod.id)}
+          disabled={isBusy}
+          title="Delete mod"
+          className="p-1.5 rounded-lg text-white/30 hover:text-[#fe5f55] hover:bg-[#fe5f55]/15 transition-colors cursor-pointer disabled:opacity-40"
+        >
+          {isBusy ? (
+            <Loader2 className="w-4 h-4 animate-spin text-white/50" />
+          ) : (
+            <Trash2 className="w-4 h-4" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+});
 
 interface InstalledViewProps {
   mods: InstalledMod[];
@@ -65,6 +218,7 @@ export const InstalledView: React.FC<InstalledViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [busyModId, setBusyModId] = useState<string | null>(null);
+  const busyRef = useRef<string | null>(null);
   const [showImportListModal, setShowImportListModal] = useState(false);
   const [importListText, setImportListText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -146,49 +300,80 @@ export const InstalledView: React.FC<InstalledViewProps> = ({
 
   const parsedImportNames = useMemo(() => parseModListText(importListText), [importListText]);
 
-  const handleUpdate = async (e: React.MouseEvent, modId: string, pkg: ThunderstorePackage) => {
-    e.stopPropagation();
-    if (busyModId || isUpdatingAll) return;
-    setBusyModId(modId);
-    try {
-      await onUpdateMod(pkg);
-    } finally {
-      setBusyModId(null);
+  const depIssuesMap = useMemo(() => {
+    const map = new Map<string, InstalledDependencyIssue[]>();
+    for (const mod of mods) {
+      const issues = getInstalledModDependencyIssues(mod, mods, coreStatus);
+      if (issues.length > 0) {
+        map.set(mod.id, issues);
+      }
     }
-  };
+    return map;
+  }, [mods, coreStatus]);
 
-  const handleToggle = async (e: React.MouseEvent, modId: string, currentEnabled: boolean) => {
-    e.stopPropagation();
-    if (busyModId) return;
-    setBusyModId(modId);
-    try {
-      await onToggleMod(modId, !currentEnabled);
-    } finally {
-      setBusyModId(null);
-    }
-  };
+  const handleUpdate = useCallback(
+    async (e: React.MouseEvent, modId: string, pkg: ThunderstorePackage) => {
+      e.stopPropagation();
+      if (busyRef.current || isUpdatingAll) return;
+      busyRef.current = modId;
+      setBusyModId(modId);
+      try {
+        await onUpdateMod(pkg);
+      } finally {
+        busyRef.current = null;
+        setBusyModId(null);
+      }
+    },
+    [isUpdatingAll, onUpdateMod]
+  );
 
-  const handleDelete = async (e: React.MouseEvent, modId: string) => {
-    e.stopPropagation();
-    if (busyModId) return;
-    setBusyModId(modId);
-    try {
-      await onDeleteMod(modId);
-    } finally {
-      setBusyModId(null);
-    }
-  };
+  const handleToggle = useCallback(
+    async (e: React.MouseEvent, modId: string, currentEnabled: boolean) => {
+      e.stopPropagation();
+      if (busyRef.current) return;
+      busyRef.current = modId;
+      setBusyModId(modId);
+      try {
+        await onToggleMod(modId, !currentEnabled);
+      } finally {
+        busyRef.current = null;
+        setBusyModId(null);
+      }
+    },
+    [onToggleMod]
+  );
 
-  const handleFixDeps = async (e: React.MouseEvent, mod: InstalledMod) => {
-    e.stopPropagation();
-    if (busyModId) return;
-    setBusyModId(mod.id);
-    try {
-      await onFixDependencies(mod);
-    } finally {
-      setBusyModId(null);
-    }
-  };
+  const handleDelete = useCallback(
+    async (e: React.MouseEvent, modId: string) => {
+      e.stopPropagation();
+      if (busyRef.current) return;
+      busyRef.current = modId;
+      setBusyModId(modId);
+      try {
+        await onDeleteMod(modId);
+      } finally {
+        busyRef.current = null;
+        setBusyModId(null);
+      }
+    },
+    [onDeleteMod]
+  );
+
+  const handleFixDeps = useCallback(
+    async (e: React.MouseEvent, mod: InstalledMod) => {
+      e.stopPropagation();
+      if (busyRef.current) return;
+      busyRef.current = mod.id;
+      setBusyModId(mod.id);
+      try {
+        await onFixDependencies(mod);
+      } finally {
+        busyRef.current = null;
+        setBusyModId(null);
+      }
+    },
+    [onFixDependencies]
+  );
 
   const handleSubmitImportList = async () => {
     if (parsedImportNames.length === 0 || isImportingList) return;
@@ -200,7 +385,7 @@ export const InstalledView: React.FC<InstalledViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden select-none">
       {/* Top Toolbar */}
-      <div className="p-3.5 border-b border-white/10 bg-[#141d22]/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="p-3.5 border-b border-white/10 bg-[#141d22]/95 flex flex-wrap items-center justify-between gap-3 shrink-0">
         {/* Left: Search input + Color-coded Filter pills */}
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative">
@@ -383,138 +568,21 @@ export const InstalledView: React.FC<InstalledViewProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-            {filteredMods.map((mod) => {
-              const isBusy = busyModId === mod.id;
-              const depIssues = getInstalledModDependencyIssues(mod, mods, coreStatus);
-              const depSummary =
-                depIssues.length === 1
-                  ? `${depIssues[0].status === 'disabled' ? 'Disabled' : 'Missing'}: ${depIssues[0].name}`
-                  : depIssues.length > 1
-                  ? `${depIssues.length} missing deps`
-                  : '';
-              const depTooltip = depIssues
-                .map((d) => `${d.name} (${d.status})`)
-                .join(', ');
-              const cardClass = mod.isFramework
-                ? 'balatro-card-core'
-                : mod.enabled
-                ? 'balatro-card'
-                : 'balatro-card-disabled';
-
-              return (
-                <div
-                  key={mod.id}
-                  onClick={() => onInspectMod(mod.id)}
-                  className={`rounded-xl p-3 flex items-center justify-between gap-3.5 transition-all cursor-pointer ${cardClass}`}
-                >
-                  {/* Left: 60x60 Thumbnail Icon */}
-                  <div className="w-[60px] h-[60px] rounded-lg bg-black/40 border border-white/10 shrink-0 overflow-hidden flex items-center justify-center shadow-inner">
-                    {mod.icon ? (
-                      <img
-                        src={mod.icon}
-                        alt={mod.name}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <JokerFallback name={mod.name} className="w-full h-full" />
-                    )}
-                  </div>
-
-                  {/* Center: Metadata */}
-                  <div className="flex-1 min-w-0 pr-1">
-                    {/* Row 1: Name + Version + CORE / Dependency tags */}
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-white text-[15px] truncate">
-                        {mod.name}
-                      </span>
-                      <span className="font-balatro text-xs text-white/70 bg-black/40 px-2 py-0.5 rounded border border-white/10">
-                        v{mod.version}
-                      </span>
-                      {mod.isFramework && (
-                        <span className="font-balatro text-xs bg-[#f3b958]/20 text-[#f3b958] border border-[#f3b958]/40 px-2 py-0.5 rounded font-bold tracking-wider">
-                          CORE
-                        </span>
-                      )}
-                      {depIssues.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={(e) => handleFixDeps(e, mod)}
-                          disabled={isBusy}
-                          title={`Click to resolve missing dependencies: ${depTooltip}`}
-                          className="font-balatro text-[11px] bg-[#f3b958]/20 hover:bg-[#f3b958]/35 text-[#f3b958] border border-[#f3b958]/50 px-2 py-0.5 rounded flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          <AlertTriangle className="w-3 h-3 shrink-0" />
-                          <span>{depSummary}</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Row 2: by Author */}
-                    <div className="text-xs text-white/50 mt-0.5">
-                      by <span className="text-white/70 font-medium">{mod.author}</span>
-                    </div>
-
-                    {/* Row 3: Description */}
-                    <p className="text-xs text-white/60 line-clamp-2 mt-1 leading-normal font-sans">
-                      {mod.description}
-                    </p>
-                  </div>
-
-                  {/* Right: Controls (Update if available + Tactile Toggle Switch + Delete) */}
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    {updatableMap.has(mod.id) && (
-                      <button
-                        onClick={(e) => handleUpdate(e, mod.id, updatableMap.get(mod.id)!)}
-                        disabled={isBusy || isUpdatingAll}
-                        title={`Update to v${updatableMap.get(mod.id)!.versions[0]?.version_number}`}
-                        className="btn-tactile px-2.5 py-1 rounded-lg font-balatro [text-shadow:none] text-xs font-bold text-[#1a1204] bg-[#f3b958] hover:bg-[#e5a83a] border-b-2 border-[#9e6d1a] flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="w-3 h-3 animate-spin text-black" />
-                        ) : (
-                          <Sparkles className="w-3 h-3 text-black" />
-                        )}
-                        Update
-                      </button>
-                    )}
-
-                    {/* Chunky Tactile Toggle Switch (w-12 h-7) */}
-                    <button
-                      onClick={(e) => handleToggle(e, mod.id, mod.enabled)}
-                      disabled={isBusy}
-                      title={mod.enabled ? 'Click to disable mod' : 'Click to enable mod'}
-                      className={`w-12 h-7 rounded-lg transition-all relative p-0.5 cursor-pointer disabled:opacity-50 border-2 ${
-                        mod.enabled
-                          ? 'bg-[#4bc292] border-[#267353] shadow-[0_2px_0_#267353]'
-                          : 'bg-[#151c20] border-white/15 shadow-[0_2px_0_rgba(0,0,0,0.5)]'
-                      }`}
-                    >
-                      <div
-                        className={`w-5 h-5 rounded-md bg-white shadow-md transform transition-transform ${
-                          mod.enabled ? 'translate-x-5' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-
-                    {/* Delete Button */}
-                    <button
-                      onClick={(e) => handleDelete(e, mod.id)}
-                      disabled={isBusy}
-                      title="Delete mod"
-                      className="p-1.5 rounded-lg text-white/30 hover:text-[#fe5f55] hover:bg-[#fe5f55]/15 transition-colors cursor-pointer disabled:opacity-40"
-                    >
-                      {isBusy ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-white/50" />
-                      ) : (
-                        <Trash2 className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            {filteredMods.map((mod) => (
+              <InstalledCard
+                key={mod.id}
+                mod={mod}
+                isBusy={busyModId === mod.id}
+                isUpdatingAll={isUpdatingAll}
+                updatePkg={updatableMap.get(mod.id)}
+                depIssues={depIssuesMap.get(mod.id) || EMPTY_DEP_ISSUES}
+                onInspect={onInspectMod}
+                onUpdate={handleUpdate}
+                onToggle={handleToggle}
+                onDelete={handleDelete}
+                onFixDeps={handleFixDeps}
+              />
+            ))}
           </div>
         )}
       </div>
@@ -522,7 +590,7 @@ export const InstalledView: React.FC<InstalledViewProps> = ({
       {/* Import Mod List Dialog */}
       {showImportListModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
           onClick={() => !isImportingList && setShowImportListModal(false)}
         >
           <div

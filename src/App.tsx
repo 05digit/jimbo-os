@@ -839,7 +839,7 @@ export const AppContent: React.FC = () => {
 
       {/* Drag & Drop Mod Overlay */}
       {isDraggingFile && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center p-8 bg-[#161b1e]/90 backdrop-blur-md pointer-events-none">
+        <div className="absolute inset-0 z-50 flex items-center justify-center p-8 bg-[#161b1e]/95 pointer-events-none">
           <div className="w-full max-w-md p-8 rounded-2xl border-2 border-dashed border-[#4bc292]/60 bg-[#4bc292]/5 flex flex-col items-center text-center shadow-xl">
             <div className="w-12 h-12 rounded-xl bg-[#4bc292]/20 border border-[#4bc292]/30 flex items-center justify-center text-[#4bc292] mb-3">
               <FolderDown className="w-6 h-6" />

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Search,
   RotateCw,
@@ -74,9 +74,9 @@ interface CardProps {
   isInstalled: boolean;
   installedVersion?: string;
   isBusy: boolean;
-  onInspect: () => void;
-  onInstall: (e: React.MouseEvent) => void;
-  onUninstall: (e: React.MouseEvent) => void;
+  onInspect: (mod: UnifiedCatalogMod) => void;
+  onInstall: (e: React.MouseEvent, mod: UnifiedCatalogMod) => void;
+  onUninstall: (e: React.MouseEvent, modName: string) => void;
 }
 
 const CatalogCard = React.memo<CardProps>(({
@@ -112,7 +112,7 @@ const CatalogCard = React.memo<CardProps>(({
 
   return (
     <div
-      onClick={onInspect}
+      onClick={() => onInspect(mod)}
       className="balatro-card rounded-xl p-3 flex items-center justify-between gap-3.5 transition-all cursor-pointer"
     >
       {/* 60x60 Thumbnail Icon Frame */}
@@ -192,7 +192,7 @@ const CatalogCard = React.memo<CardProps>(({
             /* Update Available: Gold Button */
             <div className="flex items-center gap-1.5">
               <button
-                onClick={onInstall}
+                onClick={(e) => onInstall(e, mod)}
                 disabled={isBusy}
                 title={`Update available: v${mod.version} (installed: v${installedVersion})`}
                 className="btn-tactile px-3 py-1.5 rounded-lg font-balatro [text-shadow:none] text-sm font-bold text-[#1a1204] bg-[#f3b958] hover:bg-[#e5a83a] border-b-2 border-[#9e6d1a] shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -205,7 +205,7 @@ const CatalogCard = React.memo<CardProps>(({
                 Update
               </button>
               <button
-                onClick={onUninstall}
+                onClick={(e) => onUninstall(e, mod.name)}
                 disabled={isBusy}
                 title="Uninstall mod"
                 className="p-1.5 rounded-lg text-white/30 hover:text-[#fe5f55] hover:bg-[#fe5f55]/15 transition-colors cursor-pointer"
@@ -224,7 +224,7 @@ const CatalogCard = React.memo<CardProps>(({
                 <Check className="w-3.5 h-3.5" /> Installed
               </span>
               <button
-                onClick={onUninstall}
+                onClick={(e) => onUninstall(e, mod.name)}
                 disabled={isBusy}
                 title="Uninstall mod"
                 className="p-1.5 rounded-lg text-white/30 hover:text-[#fe5f55] hover:bg-[#fe5f55]/15 transition-colors cursor-pointer"
@@ -240,7 +240,7 @@ const CatalogCard = React.memo<CardProps>(({
         ) : (
           /* Not Installed: Install Button */
           <button
-            onClick={onInstall}
+            onClick={(e) => onInstall(e, mod)}
             disabled={isBusy}
             className="btn-tactile px-3.5 py-1.5 rounded-lg font-balatro text-sm font-bold text-[#0a2016] bg-[#4bc292] hover:bg-[#43b284] border border-[#267353] shadow-[0_2px_0_#267353] active:translate-y-[1px] active:shadow-none flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
@@ -275,6 +275,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const [sourceTab, setSourceTab] = useState<'all' | 'thunderstore' | 'github'>('all');
   const [sortBy, setSortBy] = useState<'downloads' | 'rating' | 'updated'>('downloads');
   const [busyModId, setBusyModId] = useState<string | null>(null);
+  const busyRef = useRef<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(40);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -439,47 +440,75 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return displayedMods.slice(0, visibleCount);
   }, [displayedMods, visibleCount]);
 
-  const handleInstall = async (e: React.MouseEvent, mod: UnifiedCatalogMod) => {
-    e.stopPropagation();
-    if (busyModId) return;
-    setBusyModId(mod.id);
+  const handleInspect = useCallback(
+    (mod: UnifiedCatalogMod) => {
+      onInspectMod({
+        modId: mod.id,
+        source: mod.source,
+        owner: mod.author,
+        name: mod.name,
+        downloadUrl: mod.downloadUrl,
+        repoUrl: mod.repoUrl,
+        rawPackage: mod.rawPackage,
+        dependencies: mod.dependencies,
+        requiresSteamodded: mod.requiresSteamodded,
+        requiresTalisman: mod.requiresTalisman,
+      });
+    },
+    [onInspectMod]
+  );
 
-    try {
-      if (mod.source === 'thunderstore' && mod.rawPackage) {
-        await onInstallPackage(mod.rawPackage);
-      } else if (mod.downloadUrl) {
-        await onInstallFromUrl({
-          url: mod.downloadUrl,
-          name: mod.name,
-          author: mod.author,
-          version: mod.version,
-          description: mod.description,
-          repoUrl: mod.repoUrl,
-          dependencies: mod.dependencies,
-          requiresSteamodded: mod.requiresSteamodded,
-          requiresTalisman: mod.requiresTalisman,
-        });
+  const handleInstall = useCallback(
+    async (e: React.MouseEvent, mod: UnifiedCatalogMod) => {
+      e.stopPropagation();
+      if (busyRef.current) return;
+      busyRef.current = mod.id;
+      setBusyModId(mod.id);
+
+      try {
+        if (mod.source === 'thunderstore' && mod.rawPackage) {
+          await onInstallPackage(mod.rawPackage);
+        } else if (mod.downloadUrl) {
+          await onInstallFromUrl({
+            url: mod.downloadUrl,
+            name: mod.name,
+            author: mod.author,
+            version: mod.version,
+            description: mod.description,
+            repoUrl: mod.repoUrl,
+            dependencies: mod.dependencies,
+            requiresSteamodded: mod.requiresSteamodded,
+            requiresTalisman: mod.requiresTalisman,
+          });
+        }
+      } finally {
+        busyRef.current = null;
+        setBusyModId(null);
       }
-    } finally {
-      setBusyModId(null);
-    }
-  };
+    },
+    [onInstallPackage, onInstallFromUrl]
+  );
 
-  const handleUninstall = async (e: React.MouseEvent, modName: string) => {
-    e.stopPropagation();
-    if (busyModId) return;
-    setBusyModId(modName);
-    try {
-      await onDeleteMod(modName);
-    } finally {
-      setBusyModId(null);
-    }
-  };
+  const handleUninstall = useCallback(
+    async (e: React.MouseEvent, modName: string) => {
+      e.stopPropagation();
+      if (busyRef.current) return;
+      busyRef.current = modName;
+      setBusyModId(modName);
+      try {
+        await onDeleteMod(modName);
+      } finally {
+        busyRef.current = null;
+        setBusyModId(null);
+      }
+    },
+    [onDeleteMod]
+  );
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden select-none">
       {/* Top Toolbar */}
-      <div className="p-3.5 border-b border-white/10 bg-[#141d22]/80 backdrop-blur-md flex flex-col gap-2.5 shrink-0">
+      <div className="p-3.5 border-b border-white/10 bg-[#141d22]/95 flex flex-col gap-2.5 shrink-0">
         {/* Row 1: Search + Source Pills + Sort */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Left: Search input + Source pills */}
@@ -620,22 +649,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   isInstalled={isInstalled}
                   installedVersion={installedMod?.version}
                   isBusy={isBusy}
-                  onInspect={() =>
-                    onInspectMod({
-                      modId: mod.id,
-                      source: mod.source,
-                      owner: mod.author,
-                      name: mod.name,
-                      downloadUrl: mod.downloadUrl,
-                      repoUrl: mod.repoUrl,
-                      rawPackage: mod.rawPackage,
-                      dependencies: mod.dependencies,
-                      requiresSteamodded: mod.requiresSteamodded,
-                      requiresTalisman: mod.requiresTalisman,
-                    })
-                  }
-                  onInstall={(e) => handleInstall(e, mod)}
-                  onUninstall={(e) => handleUninstall(e, mod.name)}
+                  onInspect={handleInspect}
+                  onInstall={handleInstall}
+                  onUninstall={handleUninstall}
                 />
               );
             })}
