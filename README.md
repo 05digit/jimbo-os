@@ -94,7 +94,7 @@ npm run package:dmg
 This project was built through human-directed AI-assisted development:
 
 - **Human Role:** Original concept (born from older Mac mod loaders breaking or going unmaintained), iterative UX/visual direction (stripping cluttered UI patterns in favor of a clean Balatro HUD), real-world bug/crash debugging, and release management.
-- **AI Assistance:** Initial implementation and UI iterations were primarily generated with Google Antigravity, followed by security, dependency, data-integrity, and Apple Silicon launch audits performed with Gemini Hydrogen (adding DOMPurify HTML sanitization, strict Electron CSP/sandboxing, navigation/URL scheme restrictions, archive extraction bounds, LaunchServices `--arch` / Rosetta protection, and stripping committed binary artifacts).
+- **AI Assistance:** Initial implementation and UI iterations were primarily generated with Google Antigravity, followed by security, dependency, data-integrity, and Apple Silicon launch audits performed with Gemini Hydrogen and the `v1.1.0` UI overhaul, wrapped-bundle launch fix, and codebase audits performed with Gemini Helium (adding DOMPurify HTML sanitization, strict Electron CSP/sandboxing, navigation/URL scheme restrictions, archive extraction bounds, LaunchServices `--arch` / Rosetta protection, wrapped-bundle Lovely injection, and stripping committed binary artifacts).
 
 ---
 
