@@ -1,4 +1,5 @@
 import type {
+  AppUpdateInfo,
   CoreStatus,
   CoreUpdateInfo,
   InstalledMod,
@@ -84,6 +85,28 @@ export const jimboService = {
       return await window.jimboAPI.checkCoreUpdates();
     }
     return { lovelyLatestVersion: null, steamoddedLatestVersion: null };
+  },
+
+  async checkAppUpdate(): Promise<AppUpdateInfo> {
+    if (window.jimboAPI?.checkAppUpdate) {
+      return await window.jimboAPI.checkAppUpdate();
+    }
+    return {
+      currentVersion: '1.1.0',
+      latestVersion: null,
+      releaseUrl: 'https://github.com/05digit/jimbo-os/releases/latest',
+    };
+  },
+
+  getPathForFile(file: File): string {
+    if (window.jimboAPI?.getPathForFile) {
+      try {
+        return window.jimboAPI.getPathForFile(file);
+      } catch {
+        return '';
+      }
+    }
+    return (file as any).path || '';
   },
 
   async selectGamePath(): Promise<{ path: string | null; canceled: boolean }> {
@@ -187,6 +210,9 @@ export const jimboService = {
     version?: string;
     description?: string;
     repoUrl?: string;
+    dependencies?: string[];
+    requiresSteamodded?: boolean;
+    requiresTalisman?: boolean;
   }): Promise<InstallResult> {
     if (window.jimboAPI?.installModFromUrl) {
       return await window.jimboAPI.installModFromUrl(params);

@@ -41,7 +41,7 @@ Grab the latest build from **[GitHub Releases](https://github.com/05digit/jimbo-
 - **Unified Mod Catalog & Auto-Dependencies:**
   - Live [Thunderstore Balatro](https://thunderstore.io/c/balatro/) feed paired with a bundled GitHub community mod index.
   - Automatic dependency resolution (e.g. `Steamodded`, `Lovely`, `Talisman`, `Malverk`) during 1-click installs, category tagging (`Jokers`, `Content & Overhauls`, `Quality of Life`, `Decks & Backs`, `Visual & Audio`, `API & Libraries`), sorting, version update detection, and sanitized mod README/dependency viewer.
-- **Balatro HUD & Display Polish:** Casino felt backdrop, `TOTAL × ACTIVE` scoreboard, pixel display typography (`Jersey 10`), and a persistent toggle for subtle CRT scanlines.
+- **Balatro-Native UI:** Flat teal-charcoal palette matching Balatro's `G.C` colors, `TOTAL × ACTIVE` scoreboard, bundled `m6x11plus` pixel font, 2-column compact mod deck, and a persistent toggle for subtle CRT scanlines.
 
 ---
 
@@ -106,6 +106,7 @@ JimboOS relies on the work of the Balatro modding community:
 - [Steamodded (SMODS)](https://github.com/Steamodded/smods)
 - [Thunderstore Balatro Community](https://thunderstore.io/c/balatro/)
 - [balatro-mod-index](https://github.com/skyline69/balatro-mod-index) (`skyline69`) & [awesome-balatro](https://github.com/jie65535/awesome-balatro) (`jie65535`) for community GitHub mod indexing
+- [m6x11 / m6x11plus](https://managore.itch.io/m6x11) pixel font by Daniel Linssen (`managore`, free with attribution)
 - **Balatro** by LocalThunk
 
 ---

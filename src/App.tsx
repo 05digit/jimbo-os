@@ -6,6 +6,7 @@ import { ModDetailsModal } from './components/ModDetailsModal';
 import { useToast } from './components/Toast';
 import { jimboService } from './services/api';
 import type {
+  AppUpdateInfo,
   CoreStatus,
   CoreUpdateInfo,
   InstalledMod,
@@ -13,10 +14,11 @@ import type {
   UnifiedCatalogMod,
 } from './types';
 import { FolderDown } from 'lucide-react';
-import { getModCategories, isExcludedCatalogItem, isNewerVersion, type ModCategory } from './utils/categories';
+import { formatModVersion, getModCategories, isExcludedCatalogItem, isNewerVersion, type ModCategory } from './utils/categories';
 import {
   buildDependencyPlan,
   findCatalogUpdateForMod,
+  normalizeModMatchKey,
   type DependencyPlan,
 } from './utils/dependencies';
 
@@ -25,6 +27,7 @@ export const AppContent: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<'installed' | 'catalog'>('installed');
   const [coreStatus, setCoreStatus] = useState<CoreStatus | null>(null);
   const [coreUpdateInfo, setCoreUpdateInfo] = useState<CoreUpdateInfo | null>(null);
+  const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [checkingCoreUpdates, setCheckingCoreUpdates] = useState(false);
   const [installedMods, setInstalledMods] = useState<InstalledMod[]>([]);
   const [catalogPackages, setCatalogPackages] = useState<ThunderstorePackage[]>([]);
@@ -48,6 +51,7 @@ export const AppContent: React.FC = () => {
   // Shared category and loadout filter states
   const [selectedCategory, setSelectedCategory] = useState<ModCategory>('all');
   const [installedFilter, setInstalledFilter] = useState<InstalledFilter>('all');
+  const [catalogSearchSeed, setCatalogSearchSeed] = useState('');
   const [isTogglingAll, setIsTogglingAll] = useState(false);
   const [isUpdatingAll, setIsUpdatingAll] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -127,7 +131,7 @@ export const AppContent: React.FC = () => {
             lovelyOutdated ? `Lovely (${info.lovelyLatestVersion})` : null,
             smodsOutdated ? `Steamodded (${info.steamoddedLatestVersion})` : null,
           ].filter(Boolean);
-          addToast('info', 'Core Update Available', `${items.join(' & ')} can be updated from the sidebar.`);
+          addToast('warning', 'Core Update Available', `${items.join(' & ')} can be updated from the sidebar.`);
         } else {
           addToast('success', 'Core Up to Date', 'Lovely & Steamodded are on the latest releases.');
         }
@@ -144,6 +148,10 @@ export const AppContent: React.FC = () => {
     refreshCoreAndMods();
     fetchCatalog();
     checkCoreUpdates(false);
+    jimboService
+      .checkAppUpdate()
+      .then((info) => setAppUpdateInfo(info))
+      .catch(() => {});
   }, [refreshCoreAndMods, fetchCatalog, checkCoreUpdates]);
 
   // Global keyboard shortcuts (Cmd+1 Installed, Cmd+2 Browse, Cmd+R Refresh)
@@ -181,6 +189,7 @@ export const AppContent: React.FC = () => {
 
   // Handle Lovely Installation
   const handleInstallLovely = async () => {
+    if (installingLovely) return;
     setInstallingLovely(true);
     try {
       const res = await jimboService.installLovely();
@@ -199,6 +208,7 @@ export const AppContent: React.FC = () => {
 
   // Handle Steamodded Installation
   const handleInstallSteamodded = async () => {
+    if (installingSteamodded) return;
     setInstallingSteamodded(true);
     try {
       const res = await jimboService.installSteamodded();
@@ -250,21 +260,24 @@ export const AppContent: React.FC = () => {
   };
 
   // Mod Toggles
-  const handleToggleMod = async (modId: string, enable: boolean) => {
+  const handleToggleMod = async (modId: string, enable: boolean): Promise<boolean> => {
     try {
       const res = await jimboService.toggleMod(modId, enable);
       if (res.success) {
         addToast(
-          'info',
+          enable ? 'success' : 'error',
           enable ? 'Mod Enabled' : 'Mod Disabled',
           `"${modId}" is now ${enable ? 'active' : 'disabled'}.`
         );
         await refreshCoreAndMods();
+        return true;
       } else {
         addToast('error', 'Failed to toggle mod', res.error);
+        return false;
       }
     } catch (err: any) {
       addToast('error', 'Toggle Error', err.message);
+      return false;
     }
   };
 
@@ -274,7 +287,7 @@ export const AppContent: React.FC = () => {
     try {
       const res = await jimboService.toggleAllMods(enable);
       if (res.success) {
-        addToast('info', enable ? 'All Mods Enabled' : 'All Mods Disabled');
+        addToast(enable ? 'success' : 'error', enable ? 'All Mods Enabled' : 'All Mods Disabled');
         await refreshCoreAndMods();
       } else {
         addToast('error', 'Failed to toggle mods', res.error);
@@ -291,7 +304,7 @@ export const AppContent: React.FC = () => {
     try {
       const res = await jimboService.deleteMod(modId);
       if (res.success) {
-        addToast('info', 'Mod Deleted', `Removed "${modId}".`);
+        addToast('error', 'Mod Deleted', `Removed "${modId}".`);
         await refreshCoreAndMods();
         return true;
       }
@@ -305,14 +318,19 @@ export const AppContent: React.FC = () => {
     }
   };
 
-  // Import local zip via File Dialog
+  // Import local zip(s) via File Dialog
   const handleImportZip = async () => {
     if (isImporting) return;
     setIsImporting(true);
     try {
       const res = await jimboService.importLocalZip();
       if (res.success) {
-        addToast('success', 'Mod Imported', `Extracted "${res.modName}" into Mods folder.`);
+        if (res.count && res.count > 1) {
+          const failSuffix = res.failedCount ? ` (${res.failedCount} failed)` : '';
+          addToast('success', 'Mods Imported', `Extracted ${res.count} mods into Mods folder${failSuffix}.`);
+        } else {
+          addToast('success', 'Mod Imported', `Extracted "${res.modName}" into Mods folder.`);
+        }
         await refreshCoreAndMods();
       } else if (res.error && res.error !== 'Canceled by user') {
         addToast('error', 'Import Failed', res.error);
@@ -371,7 +389,7 @@ export const AppContent: React.FC = () => {
   );
 
   // Install / Update from Thunderstore (with automatic dependency resolution)
-  const handleInstallPackage = async (pkg: ThunderstorePackage, silent = false) => {
+  const handleInstallPackage = async (pkg: ThunderstorePackage, silent = false): Promise<boolean> => {
     try {
       const latestVer = pkg.versions?.[0];
       const plan = buildDependencyPlan({
@@ -401,13 +419,16 @@ export const AppContent: React.FC = () => {
           );
         }
         await refreshCoreAndMods();
+        return true;
       } else if (!silent) {
         addToast('error', 'Install Failed', res.error);
       }
+      return false;
     } catch (err: any) {
       if (!silent) {
         addToast('error', 'Install Error', err.message);
       }
+      return false;
     }
   };
 
@@ -444,10 +465,10 @@ export const AppContent: React.FC = () => {
       const active = installedMods.filter((m) => m.enabled);
       const disabled = installedMods.filter((m) => !m.enabled);
       const header = `JimboOS Mod List (macOS ${coreStatus?.macArch || ''} | Lovely ${coreStatus?.lovelyVersion || 'none'} | Steamodded ${coreStatus?.steamoddedVersion || 'none'})`;
-      const activeLines = active.map((m) => `- ${m.name} v${m.version} (by ${m.author})`);
+      const activeLines = active.map((m) => `- ${m.name} ${formatModVersion(m.version)} (by ${m.author})`);
       const sections = [header, '', `Active (${active.length}):`, ...activeLines];
       if (disabled.length > 0) {
-        sections.push('', `Disabled (${disabled.length}):`, ...disabled.map((m) => `- ${m.name} v${m.version}`));
+        sections.push('', `Disabled (${disabled.length}):`, ...disabled.map((m) => `- ${m.name} ${formatModVersion(m.version)}`));
       }
       await navigator.clipboard.writeText(sections.join('\n'));
       addToast('success', 'Mod List Copied', `${active.length} active mods copied to clipboard.`);
@@ -505,12 +526,50 @@ export const AppContent: React.FC = () => {
     }
   };
 
+  // Resolve a single missing or disabled dependency from inside ModDetailsModal
+  const handleResolveSingleDependency = async (depName: string): Promise<boolean> => {
+    try {
+      const plan = buildDependencyPlan({
+        targetName: inspectingMod?.name || depName,
+        dependencies: [depName],
+        catalogPackages,
+        gitHubMods,
+        installedMods,
+        coreStatus,
+      });
+
+      if (plan.actions.length === 0) {
+        addToast(
+          'warning',
+          'Not Found in Catalog',
+          `Could not auto-install "${depName}". Try Find in Browse.`
+        );
+        return false;
+      }
+
+      const { installedLabels, failedLabels } = await executeDependencyPlan(plan);
+      await refreshCoreAndMods();
+
+      if (installedLabels.length > 0) {
+        addToast('success', 'Dependency Resolved', installedLabels.join(', '));
+        return true;
+      }
+      if (failedLabels.length > 0) {
+        addToast('warning', 'Install Failed', `Could not install: ${failedLabels.join(', ')}`);
+      }
+      return false;
+    } catch (err: any) {
+      addToast('error', 'Dependency Error', err.message);
+      return false;
+    }
+  };
+
   // Batch import & install a pasted mod list
   const handleImportModList = async (modNames: string[]) => {
     if (isImportingList || modNames.length === 0) return;
     setIsImportingList(true);
 
-    const normalizeLoose = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const normalizeLoose = normalizeModMatchKey;
 
     let currentMods = installedMods;
     let currentCore = coreStatus;
@@ -675,7 +734,7 @@ export const AppContent: React.FC = () => {
     dependencies?: string[];
     requiresSteamodded?: boolean;
     requiresTalisman?: boolean;
-  }) => {
+  }): Promise<boolean> => {
     try {
       const plan = buildDependencyPlan({
         targetName: params.name,
@@ -704,11 +763,14 @@ export const AppContent: React.FC = () => {
           );
         }
         await refreshCoreAndMods();
+        return true;
       } else {
         addToast('error', 'Installation Failed', res.error);
+        return false;
       }
     } catch (err: any) {
       addToast('error', 'Install Error', err.message);
+      return false;
     }
   };
 
@@ -722,6 +784,7 @@ export const AppContent: React.FC = () => {
   const handleDragLeave = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
     setIsDraggingFile(false);
   };
 
@@ -733,6 +796,7 @@ export const AppContent: React.FC = () => {
     const files = e.dataTransfer.files;
     if (files.length === 0) return;
 
+    let installedAny = false;
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       if (!file.name.toLowerCase().endsWith('.zip')) {
@@ -740,7 +804,7 @@ export const AppContent: React.FC = () => {
         continue;
       }
 
-      const filePath = (file as any).path;
+      const filePath = jimboService.getPathForFile(file);
       if (!filePath) {
         addToast('error', 'Drop Error', 'Could not access file path.');
         continue;
@@ -749,8 +813,8 @@ export const AppContent: React.FC = () => {
       try {
         const res = await jimboService.importLocalZipPath(filePath);
         if (res.success) {
+          installedAny = true;
           addToast('success', 'Mod Installed', `Extracted "${res.modName}" into Mods folder.`);
-          await refreshCoreAndMods();
         } else {
           addToast('error', 'Import Failed', res.error);
         }
@@ -758,10 +822,12 @@ export const AppContent: React.FC = () => {
         addToast('error', 'Drop Import Error', err.message);
       }
     }
+    if (installedAny) {
+      await refreshCoreAndMods();
+    }
   };
 
   const activeModsCount = installedMods.filter((m) => m.enabled).length;
-  const nonFrameworkActiveCount = installedMods.filter((m) => m.enabled && !m.isFramework).length;
 
   const { totalCatalogCount, categoryCounts } = useMemo(() => {
     const counts: Record<ModCategory, number> = {
@@ -825,45 +891,75 @@ export const AppContent: React.FC = () => {
     };
   }, [installedMods, catalogPackages]);
 
+  const inspectingUpdatePkg = useMemo(() => {
+    if (!inspectingMod || catalogPackages.length === 0) return null;
+    const targetLoose = normalizeModMatchKey(inspectingMod.name || inspectingMod.modId);
+    const localMod =
+      installedMods.find(
+        (m) =>
+          m.id.toLowerCase() === inspectingMod.modId.toLowerCase() ||
+          m.name.toLowerCase() === (inspectingMod.name || inspectingMod.modId).toLowerCase()
+      ) ||
+      (targetLoose.length >= 3
+        ? installedMods.find(
+            (m) =>
+              normalizeModMatchKey(m.id) === targetLoose ||
+              normalizeModMatchKey(m.name) === targetLoose
+          )
+        : undefined);
+    if (!localMod) return null;
+    if (inspectingMod.rawPackage) {
+      const latestVer = inspectingMod.rawPackage.versions?.[0]?.version_number;
+      return isNewerVersion(latestVer, localMod.version) ? inspectingMod.rawPackage : null;
+    }
+    return findCatalogUpdateForMod(localMod, catalogPackages);
+  }, [inspectingMod, installedMods, catalogPackages]);
+
   return (
     <div
-      className="relative w-screen h-screen flex overflow-hidden select-none balatro-backdrop"
+      className="relative w-screen h-screen flex overflow-hidden select-none bg-[#374244] text-white"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       {/* Subtle CRT Scanline Overlay (Toggleable) */}
       {crtEnabled && (
-        <div className="crt-overlay absolute inset-0 pointer-events-none z-30" />
+        <div className="crt-overlay absolute inset-0 pointer-events-none z-40" />
       )}
 
-      {/* Drag & Drop Mod Overlay */}
+      {/* Drag & Drop Mod Overlay (Flat Balatro Native) */}
       {isDraggingFile && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center p-8 bg-[#161b1e]/95 pointer-events-none">
-          <div className="w-full max-w-md p-8 rounded-2xl border-2 border-dashed border-[#4bc292]/60 bg-[#4bc292]/5 flex flex-col items-center text-center shadow-xl">
-            <div className="w-12 h-12 rounded-xl bg-[#4bc292]/20 border border-[#4bc292]/30 flex items-center justify-center text-[#4bc292] mb-3">
+        <div className="absolute inset-0 z-50 flex items-center justify-center p-8 bg-[#141a1c]/85 pointer-events-none">
+          <div
+            className="w-full max-w-md p-8 rounded-[12px] border-2 border-dashed border-[#009dff] bg-[#2c3537] flex flex-col items-center text-center"
+            style={{ boxShadow: '0 6px 0 #1a2022' }}
+          >
+            <div
+              className="w-12 h-12 rounded-[8px] bg-[#009dff] flex items-center justify-center text-white mb-3"
+              style={{ boxShadow: '0 3px 0 #006bb3' }}
+            >
               <FolderDown className="w-6 h-6" />
             </div>
-            <h2 className="text-base font-semibold text-white mb-1">
-              Drop .zip to Install Mod
+            <h2 className="ts-dark text-[22px] leading-none text-white mb-2">
+              Drop .zip to Install
             </h2>
-            <p className="text-xs text-white/50 max-w-xs leading-relaxed">
-              JimboOS will extract the mod into your Balatro Mods directory and remove Gatekeeper quarantine flags.
+            <p className="text-[16px] leading-[1.15] text-[#b8c5c8] max-w-xs">
+              Extracts into Balatro Mods and clears macOS quarantine flags automatically.
             </p>
           </div>
         </div>
       )}
 
-      {/* Sidebar (255px Fixed Left Panel) */}
+      {/* Sidebar */}
       <Sidebar
         currentTab={currentTab}
         onTabChange={setCurrentTab}
         activeModsCount={activeModsCount}
-        nonFrameworkActiveCount={nonFrameworkActiveCount}
         totalModsCount={installedMods.length}
         catalogCount={totalCatalogCount}
         coreStatus={coreStatus}
         coreUpdateInfo={coreUpdateInfo}
+        appUpdateInfo={appUpdateInfo}
         onLaunchModded={handleLaunchModded}
         onLaunchVanilla={handleLaunchVanilla}
         onSelectGamePath={handleSelectGamePath}
@@ -883,26 +979,10 @@ export const AppContent: React.FC = () => {
         installedFilter={installedFilter}
         onSelectInstalledFilter={setInstalledFilter}
         installedFilterCounts={installedFilterCounts}
-        onToggleAll={handleToggleAll}
-        onImportZip={handleImportZip}
-        isTogglingAll={isTogglingAll}
-        isImporting={isImporting}
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 h-screen overflow-hidden flex flex-col bg-transparent z-10">
-        {/* Titlebar drag area (macOS window drag support) */}
-        <div className="h-7 w-full titlebar-drag shrink-0 flex items-center justify-end px-4">
-          <button
-            type="button"
-            onClick={() => jimboService.openExternal('https://www.05dig.it')}
-            title="Visit 05dig.it"
-            className="titlebar-no-drag text-[11px] font-medium text-white/30 hover:text-white/70 hover:underline tracking-wide transition-colors cursor-pointer"
-          >
-            By @05digit
-          </button>
-        </div>
-
+      <main className="flex-1 h-screen overflow-hidden flex flex-col bg-[#374244] z-10">
         {currentTab === 'installed' ? (
           <InstalledView
             mods={installedMods}
@@ -912,7 +992,6 @@ export const AppContent: React.FC = () => {
             onFilterStateChange={setInstalledFilter}
             onToggleMod={handleToggleMod}
             onToggleAll={handleToggleAll}
-            onDeleteMod={handleDeleteMod}
             onUpdateMod={(pkg) => handleInstallPackage(pkg)}
             onUpdateAll={handleUpdateAll}
             onFixDependencies={handleFixDependencies}
@@ -934,6 +1013,8 @@ export const AppContent: React.FC = () => {
             installedMods={installedMods}
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
+            initialSearch={catalogSearchSeed}
+            onClearInitialSearch={() => setCatalogSearchSeed('')}
             onInstallPackage={(pkg) => handleInstallPackage(pkg)}
             onInstallFromUrl={handleInstallFromUrl}
             onDeleteMod={handleDeleteMod}
@@ -944,6 +1025,19 @@ export const AppContent: React.FC = () => {
             onInspectMod={(params) => setInspectingMod(params)}
           />
         )}
+
+        {/* Quiet Footer */}
+        <footer className="h-[26px] px-4 flex items-center justify-between text-[16px] text-[#8fa3a7] shrink-0">
+          <span>Cmd+1 Installed · Cmd+2 Browse · Cmd+F Search · Cmd+R Refresh</span>
+          <button
+            type="button"
+            onClick={() => jimboService.openExternal('https://www.05dig.it')}
+            title="Visit 05dig.it"
+            className="text-[#8fa3a7] hover:text-white hover:underline cursor-pointer"
+          >
+            By @05digit
+          </button>
+        </footer>
       </main>
 
       {/* Mod Details Modal */}
@@ -955,15 +1049,23 @@ export const AppContent: React.FC = () => {
           name={inspectingMod.name}
           downloadUrl={inspectingMod.downloadUrl}
           repoUrl={inspectingMod.repoUrl}
-          rawPackage={inspectingMod.rawPackage}
+          rawPackage={inspectingMod.rawPackage || inspectingUpdatePkg || undefined}
           dependencies={inspectingMod.dependencies}
           requiresSteamodded={inspectingMod.requiresSteamodded}
           requiresTalisman={inspectingMod.requiresTalisman}
+          updateAvailable={Boolean(inspectingUpdatePkg)}
+          latestVersion={inspectingUpdatePkg?.versions?.[0]?.version_number}
           onClose={() => setInspectingMod(null)}
           onToggleMod={handleToggleMod}
           onDeleteMod={handleDeleteMod}
           onInstallPackage={(pkg) => handleInstallPackage(pkg)}
           onInstallFromUrl={handleInstallFromUrl}
+          onResolveDependency={handleResolveSingleDependency}
+          onFindInBrowse={(query) => {
+            setSelectedCategory('all');
+            setCatalogSearchSeed(query);
+            setCurrentTab('catalog');
+          }}
           onRefresh={refreshCoreAndMods}
         />
       )}

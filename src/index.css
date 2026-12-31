@@ -2,53 +2,288 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: 'm6x11plus';
+  src: url('./assets/fonts/m6x11plus.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
 :root {
   color-scheme: dark;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
-  --felt-bg: #11221c;
-  --panel-dark: #161f24;
-  --card-surface: #1e2930;
-  --card-hover: #24323b;
-  --balatro-red: #fe5f55;
-  --balatro-red-lip: #a82e26;
-  --balatro-blue: #009dff;
-  --balatro-blue-lip: #005c99;
-  --balatro-green: #4bc292;
-  --balatro-green-lip: #267353;
-  --balatro-gold: #f3b958;
-  --balatro-gold-lip: #9e6d1a;
-  --balatro-purple: #8867a5;
-  --balatro-purple-lip: #523869;
+  --bal-sidebar: #2c3537;
+  --bal-well: #252d2f;
+  --bal-stage: #374244;
+  --bal-toolbar: #313b3d;
+  --bal-card: #46585c;
+  --bal-card-hover: #4f6367;
+  --bal-card-off: #303a3c;
+  --bal-chip-quiet: #374244;
+  --bal-chip-hover: #435154;
+  --bal-muted: #9eb1b4;
+  --bal-dim: #738588;
+  --bal-white: #ffffff;
+  --bal-red: #fe5f55;
+  --bal-red-lip: #b83b33;
+  --bal-blue: #009dff;
+  --bal-blue-lip: #006bb3;
+  --bal-green: #4bc292;
+  --bal-green-lip: #2b825e;
+  --bal-orange: #fda200;
+  --bal-orange-lip: #b57200;
+  --bal-gold: #f3b958;
+  --bal-gold-lip: #a67622;
+  --bal-purple: #8867a5;
+  --bal-purple-lip: #573e6e;
+  --bal-voucher: #cb724c;
+  font-family: 'm6x11plus', monospace;
+  font-size: 16px;
+  line-height: 1.05;
+}
+
+body {
+  background-color: var(--bal-stage);
+  color: var(--bal-white);
+  font-family: 'm6x11plus', monospace;
+  font-size: 16px;
+  line-height: 1.05;
 }
 
 @layer components {
-  /* Global Balatro Font Utility Class */
   .font-balatro {
-    font-family: 'Jersey 10', monospace;
-    letter-spacing: 0.04em;
-    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.65);
+    font-family: 'm6x11plus', monospace;
+    line-height: 1.05;
+  }
+
+  /* Hard offset Balatro text shadows (saturated/dark fills only) */
+  .ts-dark {
+    text-shadow: 0 1px 0 #232b2d;
+  }
+  .ts-red {
+    text-shadow: 0 1px 0 #942923;
+  }
+  .ts-blue {
+    text-shadow: 0 1px 0 #00558f;
+  }
+  .ts-green {
+    text-shadow: 0 1px 0 #1f6649;
+  }
+  .ts-orange {
+    text-shadow: 0 1px 0 #8a5600;
+  }
+  .ts-purple {
+    text-shadow: 0 1px 0 #3f2b52;
+  }
+
+  /* Flat matte Balatro buttons with box-shadow emboss lip only */
+  .bal-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border-radius: 7px;
+    color: #ffffff;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    font-family: 'm6x11plus', monospace;
+    font-size: 16px;
+    line-height: 1;
+    transition: transform 60ms ease, filter 80ms ease, background-color 80ms ease;
+  }
+  .bal-btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  .bal-btn:active:not(:disabled) {
+    transform: translateY(2px);
+  }
+  .bal-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .bal-btn-red {
+    background-color: var(--bal-red);
+    box-shadow: 0 3px 0 var(--bal-red-lip);
+    text-shadow: 0 1px 0 #942923;
+  }
+  .bal-btn-red:active:not(:disabled) {
+    box-shadow: 0 1px 0 var(--bal-red-lip);
+  }
+
+  .bal-btn-blue {
+    background-color: var(--bal-blue);
+    box-shadow: 0 3px 0 var(--bal-blue-lip);
+    text-shadow: 0 1px 0 #00558f;
+  }
+  .bal-btn-blue:active:not(:disabled) {
+    box-shadow: 0 1px 0 var(--bal-blue-lip);
+  }
+
+  .bal-btn-green {
+    background-color: var(--bal-green);
+    box-shadow: 0 2px 0 var(--bal-green-lip);
+    text-shadow: 0 1px 0 #1f6649;
+  }
+  .bal-btn-green:active:not(:disabled) {
+    box-shadow: 0 0 0 var(--bal-green-lip);
+  }
+
+  .bal-btn-red-sm {
+    background-color: var(--bal-red);
+    box-shadow: 0 2px 0 var(--bal-red-lip);
+    text-shadow: 0 1px 0 #942923;
+  }
+  .bal-btn-red-sm:active:not(:disabled) {
+    box-shadow: 0 0 0 var(--bal-red-lip);
+  }
+
+  .bal-btn-blue-sm {
+    background-color: var(--bal-blue);
+    box-shadow: 0 2px 0 var(--bal-blue-lip);
+    text-shadow: 0 1px 0 #00558f;
+  }
+  .bal-btn-blue-sm:active:not(:disabled) {
+    box-shadow: 0 0 0 var(--bal-blue-lip);
+  }
+
+  .bal-btn-purple-sm {
+    background-color: var(--bal-purple);
+    box-shadow: 0 2px 0 var(--bal-purple-lip);
+    text-shadow: 0 1px 0 #3f2b52;
+  }
+  .bal-btn-purple-sm:active:not(:disabled) {
+    box-shadow: 0 0 0 var(--bal-purple-lip);
+  }
+
+  .bal-btn-orange-sm {
+    background-color: var(--bal-orange);
+    box-shadow: 0 2px 0 var(--bal-orange-lip);
+    text-shadow: 0 1px 0 #8a5600;
+  }
+  .bal-btn-orange-sm:active:not(:disabled) {
+    box-shadow: 0 0 0 var(--bal-orange-lip);
+  }
+
+  .bal-btn-quiet {
+    background-color: var(--bal-chip-quiet);
+    color: #dce4e6;
+    text-shadow: none;
+  }
+  .bal-btn-quiet:hover:not(:disabled) {
+    background-color: var(--bal-chip-hover);
+    filter: none;
+  }
+
+  /* Recessed flat tray well (zero nested wireframe borders) */
+  .bal-tray {
+    background-color: var(--bal-well);
+    border-radius: 9px;
+  }
+
+  /* Teal mod cards */
+  .bal-card {
+    background-color: var(--bal-card);
+    border-radius: 8px;
+    box-shadow: 0 2px 0 #1f2628;
+    transition: background-color 100ms ease;
+  }
+  .bal-card:hover {
+    background-color: var(--bal-card-hover);
+  }
+
+  .bal-card-off {
+    background-color: var(--bal-card-off);
+    border-radius: 8px;
+    box-shadow: 0 1px 0 #1d2426;
+    transition: background-color 100ms ease;
+  }
+  .bal-card-off:hover {
+    background-color: #394548;
+  }
+
+  .bal-card-core {
+    background-color: #454f4c;
+    border-radius: 8px;
+    box-shadow: 0 2px 0 #2b2615;
+    outline: 2px solid var(--bal-gold);
+    outline-offset: -2px;
+    transition: background-color 100ms ease;
+  }
+  .bal-card-core:hover {
+    background-color: #4e5854;
+  }
+
+  /* Chunky flat toggle switch */
+  .bal-toggle {
+    width: 38px;
+    height: 20px;
+    border-radius: 5px;
+    padding: 2px;
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background-color 100ms ease;
+  }
+  .bal-toggle:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .bal-toggle-on {
+    background-color: var(--bal-green);
+    box-shadow: 0 2px 0 var(--bal-green-lip);
+    justify-content: flex-end;
+  }
+  .bal-toggle-off {
+    background-color: var(--bal-well);
+    box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.35);
+    justify-content: flex-start;
+  }
+  .bal-toggle-knob {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    background-color: #ffffff;
+  }
+
+  .bal-input {
+    background-color: var(--bal-well);
+    color: #ffffff;
+    border-radius: 8px;
+    font-family: 'm6x11plus', monospace;
+    font-size: 16px;
+    line-height: 1;
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+  }
+  .bal-input::placeholder {
+    color: #8fa3a7;
+  }
+  .bal-input:focus {
+    outline-color: var(--bal-blue);
   }
 }
 
-/* Custom Sleek macOS Scrollbars */
+/* Flat teal scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: rgba(0, 0, 0, 0.14);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: #657f82;
   border-radius: 9999px;
-  border: 1px solid transparent;
-  background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.32);
+  background: #7a9e9f;
 }
 
 /* macOS Titlebar drag regions */
@@ -60,94 +295,20 @@
   -webkit-app-region: no-drag;
 }
 
-/* Rich Balatro Casino Felt Backdrop */
-.balatro-backdrop {
-  background-color: #0e1c17;
-  background-image:
-    radial-gradient(circle at 18% 20%, rgba(29, 86, 62, 0.45) 0%, transparent 55%),
-    radial-gradient(circle at 85% 80%, rgba(169, 50, 38, 0.18) 0%, transparent 50%),
-    radial-gradient(circle at 50% 50%, rgba(0, 157, 255, 0.08) 0%, transparent 70%),
-    radial-gradient(circle at center, transparent 40%, rgba(5, 10, 12, 0.75) 100%);
-}
-
-/* Subtle CRT Scanline Overlay (Zero CPU cost, pointer-events-none) */
+/* Ultra-subtle flat CRT scanline overlay (toggleable, zero CPU cost) */
 .crt-overlay {
   background: linear-gradient(
-    rgba(18, 16, 16, 0) 50%, 
+    rgba(0, 0, 0, 0) 50%,
     rgba(0, 0, 0, 0.05) 50%
   );
   background-size: 100% 4px;
   pointer-events: none;
 }
 
-/* Tactile 3D Balatro Card */
-.balatro-card {
-  background: linear-gradient(180deg, #233038 0%, #1b252b 100%);
-  border: 2px solid #32434f;
-  box-shadow: 
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 4px 0 #0b1013,
-    0 6px 12px rgba(0, 0, 0, 0.35);
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.balatro-card:hover {
-  transform: translateY(-2px);
-  border-color: #4f687a;
-  box-shadow: 
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 6px 0 #0b1013,
-    0 10px 20px rgba(0, 0, 0, 0.5);
-}
-
-/* Inactive / Disabled Card */
-.balatro-card-disabled {
-  background: #141c20;
-  border: 2px solid #202b33;
-  opacity: 0.65;
-  box-shadow: 0 2px 0 #0b1013;
-  transition: transform 0.16s ease, opacity 0.16s ease;
-}
-.balatro-card-disabled:hover {
-  opacity: 0.85;
-}
-
-/* Legendary / Core Mod Card (Steamodded) Gold Edition Border */
-.balatro-card-core {
-  background: linear-gradient(135deg, #2a2419 0%, #1d262b 65%);
-  border: 2px solid #f3b958;
-  box-shadow: 
-    inset 0 1px 0 rgba(255, 230, 160, 0.3),
-    0 4px 0 #5e400e,
-    0 6px 14px rgba(243, 185, 88, 0.15);
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
-}
-.balatro-card-core:hover {
-  transform: translateY(-2px);
-  box-shadow: 
-    inset 0 1px 0 rgba(255, 230, 160, 0.45),
-    0 6px 0 #5e400e,
-    0 10px 22px rgba(243, 185, 88, 0.3);
-}
-
-/* Physical 3D Balatro Button */
-.btn-tactile {
-  position: relative;
-  border: 2px solid rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  transition: transform 0.08s ease, filter 0.12s ease;
-}
-.btn-tactile:hover {
-  filter: brightness(1.08);
-}
-.btn-tactile:active {
-  transform: translateY(2px);
-}
-
 @keyframes toastSlideIn {
   from {
     opacity: 0;
-    transform: translateY(-10px) scale(0.96);
+    transform: translateY(8px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -156,5 +317,13 @@
 }
 
 .toast-enter {
-  animation: toastSlideIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: toastSlideIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Hide scrollbars cleanly where desired */
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none {
+  scrollbar-width: none;
 }

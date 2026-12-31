@@ -56,12 +56,12 @@ export const CATEGORIES: CategoryDef[] = [
   },
   {
     id: 'content',
-    label: 'Content & Overhauls',
+    label: 'Overhauls',
     badgeLabel: 'OVERHAUL',
-    dotColor: '#f3b958',
-    badgeBg: 'bg-[#f3b958]/15',
-    badgeBorder: 'border-[#f3b958]/40',
-    badgeText: 'text-[#f3b958]',
+    dotColor: '#cb724c',
+    badgeBg: 'bg-[#cb724c]/15',
+    badgeBorder: 'border-[#cb724c]/40',
+    badgeText: 'text-[#cb724c]',
   },
   {
     id: 'qol',
@@ -74,30 +74,30 @@ export const CATEGORIES: CategoryDef[] = [
   },
   {
     id: 'decks',
-    label: 'Decks & Backs',
+    label: 'Decks',
     badgeLabel: 'DECKS',
     dotColor: '#009dff',
     badgeBg: 'bg-[#009dff]/15',
     badgeBorder: 'border-[#009dff]/40',
-    badgeText: 'text-[#009dff]',
+    badgeText: 'text-[#64c4ff]',
   },
   {
     id: 'visual',
     label: 'Visual & Audio',
     badgeLabel: 'VISUAL',
-    dotColor: '#8867a5',
-    badgeBg: 'bg-[#8867a5]/15',
+    dotColor: '#a682c9',
+    badgeBg: 'bg-[#8867a5]/25',
     badgeBorder: 'border-[#8867a5]/40',
-    badgeText: 'text-[#be93e8]',
+    badgeText: 'text-[#ccaee8]',
   },
   {
     id: 'api',
-    label: 'API & Libraries',
+    label: 'API & Libs',
     badgeLabel: 'API',
-    dotColor: '#f27238',
-    badgeBg: 'bg-[#f27238]/15',
-    badgeBorder: 'border-[#f27238]/40',
-    badgeText: 'text-[#f27238]',
+    dotColor: '#f3b958',
+    badgeBg: 'bg-[#f3b958]/15',
+    badgeBorder: 'border-[#f3b958]/40',
+    badgeText: 'text-[#f3b958]',
   },
 ];
 
@@ -240,4 +240,13 @@ export function isNewerVersion(vOnline?: string, vInstalled?: string): boolean {
   }
 
   return false;
+}
+
+/**
+ * Strip stray leading "v" from non-numeric git commit hashes (e.g. "v8b98475" -> "8b98475")
+ * and keep version strings clean and uniform without redundant prefixes.
+ */
+export function formatModVersion(version?: string): string {
+  if (!version) return '';
+  return version.trim().replace(/^v(?=[0-9a-z])/i, '');
 }

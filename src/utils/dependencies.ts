@@ -18,6 +18,10 @@ export interface DependencyPlan {
   missingExternal: string[];
 }
 
+export function normalizeModMatchKey(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 export function parseDependencyToken(depStr: string): {
   fullName: string;
   name: string;
@@ -25,7 +29,7 @@ export function parseDependencyToken(depStr: string): {
   const cleaned = depStr
     .trim()
     .replace(/\s*\([^)]*\)\s*/g, '')
-    .replace(/\s*(>=|<=|==|!=|>|<|~=|~=).*$/g, '')
+    .replace(/\s*(>=|<=|==|!=|>|<|~=).*$/g, '')
     .replace(/-\d+(\.\d+)*.*$/, '')
     .trim();
   const parts = cleaned.split('-');
@@ -34,6 +38,25 @@ export function parseDependencyToken(depStr: string): {
     fullName: cleaned,
     name: name.trim(),
   };
+}
+
+function findInstalledModByToken(
+  installedMods: InstalledMod[],
+  depName: string
+): InstalledMod | undefined {
+  const lower = depName.toLowerCase();
+  const exact = installedMods.find(
+    (m) => m.id.toLowerCase() === lower || m.name.toLowerCase() === lower
+  );
+  if (exact) return exact;
+
+  const loose = normalizeModMatchKey(depName);
+  if (loose.length < 3) return undefined;
+  return installedMods.find(
+    (m) =>
+      normalizeModMatchKey(m.id) === loose ||
+      normalizeModMatchKey(m.name) === loose
+  );
 }
 
 export function buildDependencyPlan(params: {
@@ -75,7 +98,8 @@ export function buildDependencyPlan(params: {
     visiting.add(depLower);
 
     // 1. Lovely injector
-    if (depLower === 'lovely' || depLower === 'lovelyinjector') {
+    const depLoose = normalizeModMatchKey(parsed.name);
+    if (depLoose === 'lovely' || depLoose === 'lovelyinjector') {
       if (!coreStatus?.lovelyInstalled) {
         enqueueUnique('core:lovely', { type: 'lovely', label: 'Lovely Injector' });
       }
@@ -100,9 +124,7 @@ export function buildDependencyPlan(params: {
     }
 
     // 3. Already installed locally?
-    const localMatch = installedMods.find(
-      (m) => m.id.toLowerCase() === depLower || m.name.toLowerCase() === depLower
-    );
+    const localMatch = findInstalledModByToken(installedMods, parsed.name);
     if (localMatch) {
       if (!localMatch.enabled) {
         enqueueUnique(`enable:${localMatch.id.toLowerCase()}`, {
@@ -203,6 +225,20 @@ export function findCatalogUpdateForMod(
     pkg = packages.find(
       (p) => p.name.toLowerCase() === nameLower || p.name.toLowerCase() === idLower
     );
+
+    if (!pkg) {
+      const nameLoose = normalizeModMatchKey(mod.name);
+      const idLoose = normalizeModMatchKey(mod.id);
+      if (nameLoose.length >= 3 || idLoose.length >= 3) {
+        pkg = packages.find((p) => {
+          const pkgLoose = normalizeModMatchKey(p.name);
+          return (
+            (nameLoose.length >= 3 && pkgLoose === nameLoose) ||
+            (idLoose.length >= 3 && pkgLoose === idLoose)
+          );
+        });
+      }
+    }
   }
 
   if (!pkg) return null;
@@ -249,7 +285,8 @@ export function getInstalledModDependencyIssues(
     }
     seen.add(depLower);
 
-    if (depLower === 'lovely' || depLower === 'lovelyinjector') {
+    const depLoose = normalizeModMatchKey(name);
+    if (depLoose === 'lovely' || depLoose === 'lovelyinjector') {
       if (!coreStatus?.lovelyInstalled) {
         issues.push({ name: 'Lovely', status: 'missing' });
       }
@@ -268,9 +305,7 @@ export function getInstalledModDependencyIssues(
       continue;
     }
 
-    const localMatch = installedMods.find(
-      (m) => m.id.toLowerCase() === depLower || m.name.toLowerCase() === depLower
-    );
+    const localMatch = findInstalledModByToken(installedMods, name);
     if (localMatch) {
       if (!localMatch.enabled) {
         issues.push({ name: localMatch.name, status: 'disabled' });

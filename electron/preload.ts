@@ -1,9 +1,11 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { JimboAPI, ThunderstorePackage } from '../src/types';
 
 const api: JimboAPI = {
   getCoreStatus: () => ipcRenderer.invoke('core:get-status'),
   checkCoreUpdates: () => ipcRenderer.invoke('core:check-updates'),
+  checkAppUpdate: () => ipcRenderer.invoke('app:check-update'),
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
   selectGamePath: () => ipcRenderer.invoke('app:select-game-path'),
   autoDetectGamePath: () => ipcRenderer.invoke('app:auto-detect-game-path'),
   installLovely: () => ipcRenderer.invoke('core:install-lovely'),

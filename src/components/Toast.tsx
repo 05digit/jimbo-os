@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
-import { CheckCircle2, AlertTriangle, XCircle, Info, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
@@ -25,6 +25,13 @@ export function useToast() {
   }
   return context;
 }
+
+const TOAST_DOT_COLOR: Record<ToastType, string> = {
+  success: '#4bc292',
+  error: '#fe5f55',
+  warning: '#fda200',
+  info: '#009dff',
+};
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -68,29 +75,30 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ addToast, removeToast }}>
       {children}
-      <div className="fixed top-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm pointer-events-none">
+      <div className="fixed bottom-9 right-4 z-50 flex flex-col-reverse gap-2 max-w-[320px] pointer-events-none">
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="toast-enter pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl border border-white/15 bg-[#161f24]/95 shadow-2xl text-white text-sm"
+            className="toast-enter pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-[8px] bg-[#2c3537] text-white"
+            style={{ boxShadow: '0 3px 0 #1a2022, 0 10px 24px rgba(0, 0, 0, 0.45)' }}
           >
-            <div className="mt-0.5 shrink-0">
-              {toast.type === 'success' && <CheckCircle2 className="w-5 h-5 text-balatro-green" />}
-              {toast.type === 'error' && <XCircle className="w-5 h-5 text-balatro-red" />}
-              {toast.type === 'warning' && <AlertTriangle className="w-5 h-5 text-balatro-gold" />}
-              {toast.type === 'info' && <Info className="w-5 h-5 text-balatro-blue" />}
-            </div>
+            <span
+              className="w-[9px] h-[9px] rounded-[2px] mt-1 shrink-0"
+              style={{ backgroundColor: TOAST_DOT_COLOR[toast.type] }}
+            />
             <div className="flex-1 min-w-0 pr-1">
-              <div className="font-semibold text-white tracking-wide text-[13px]">{toast.title}</div>
+              <div className="ts-dark text-[17px] leading-none text-white">{toast.title}</div>
               {toast.message && (
-                <div className="text-white/70 text-xs mt-0.5 leading-relaxed">{toast.message}</div>
+                <div className="text-[16px] leading-[1.1] text-[#b8c5c8] mt-1">{toast.message}</div>
               )}
             </div>
             <button
+              type="button"
               onClick={() => removeToast(toast.id)}
-              className="text-white/40 hover:text-white transition-colors p-0.5 rounded-md hover:bg-white/10"
+              aria-label="Dismiss notification"
+              className="text-[#8fa3a7] hover:text-white p-0.5 rounded-[4px] hover:bg-[#374244] cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         ))}

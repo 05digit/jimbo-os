@@ -115,16 +115,26 @@ export interface LaunchResult {
   pid?: number;
 }
 
+export interface AppUpdateInfo {
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseUrl: string;
+}
+
 export interface InstallResult {
   success: boolean;
   error?: string;
   modId?: string;
   modName?: string;
+  count?: number;
+  failedCount?: number;
 }
 
 export interface JimboAPI {
   getCoreStatus: () => Promise<CoreStatus>;
   checkCoreUpdates: () => Promise<CoreUpdateInfo>;
+  checkAppUpdate: () => Promise<AppUpdateInfo>;
+  getPathForFile: (file: File) => string;
   selectGamePath: () => Promise<{ path: string | null; canceled: boolean }>;
   autoDetectGamePath: () => Promise<{ path: string | null; found: boolean }>;
   installLovely: () => Promise<InstallResult>;
@@ -137,7 +147,17 @@ export interface JimboAPI {
   importLocalZip: () => Promise<InstallResult>;
   importLocalZipPath: (filePath: string) => Promise<InstallResult>;
   installCatalogMod: (pkg: ThunderstorePackage) => Promise<InstallResult>;
-  installModFromUrl: (params: { url: string; name: string; author?: string; version?: string; description?: string; repoUrl?: string }) => Promise<InstallResult>;
+  installModFromUrl: (params: {
+    url: string;
+    name: string;
+    author?: string;
+    version?: string;
+    description?: string;
+    repoUrl?: string;
+    dependencies?: string[];
+    requiresSteamodded?: boolean;
+    requiresTalisman?: boolean;
+  }) => Promise<InstallResult>;
   openFolder: (target: 'mods' | 'disabled' | 'lovely' | 'logs' | 'game') => Promise<void>;
   openModFolder: (modId: string) => Promise<boolean>;
   openExternal: (url: string) => Promise<boolean>;

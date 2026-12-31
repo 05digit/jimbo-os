@@ -16,7 +16,9 @@ import type {
   ModDetails,
 } from '../src/types';
 import allCommunityModsData from '../src/assets/all-community-mods.json';
-import { parseDependencyToken } from '../src/utils/dependencies';
+import { normalizeModMatchKey, parseDependencyToken } from '../src/utils/dependencies';
+import { parseSteamLibraryPaths, resolveBalatroLaunchConfig } from '../src/utils/launch';
+import { readSteamoddedLuaHeader } from '../src/utils/modMetadata';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -101,6 +103,68 @@ function execFileAsync(file: string, args: string[]): Promise<void> {
   });
 }
 
+function mirrorLovelyToGameParent(lovelyDylib: string, gamePath: string | null) {
+  if (!gamePath || !fs.existsSync(gamePath)) return;
+  const parentDir = path.dirname(gamePath);
+  const resolvedParent = path.resolve(parentDir);
+  if (
+    resolvedParent === '/Applications' ||
+    resolvedParent === path.resolve(path.join(os.homedir(), 'Applications'))
+  ) {
+    return;
+  }
+  try {
+    const parentDylib = path.join(parentDir, 'liblovely.dylib');
+    fs.copyFileSync(lovelyDylib, parentDylib);
+    removeQuarantine(parentDylib);
+    fs.chmodSync(parentDylib, 0o755);
+  } catch (e) {
+    console.warn('Could not mirror liblovely to game parent directory:', e);
+  }
+}
+
+function spawnDetachedChecked(
+  executable: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv }
+): Promise<LaunchResult> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const child = spawn(executable, args, {
+      cwd: options.cwd,
+      detached: true,
+      stdio: 'ignore',
+      env: options.env,
+    });
+    child.once('error', (err) => {
+      if (settled) return;
+      settled = true;
+      resolve({ success: false, error: err.message || 'Failed to launch Balatro executable.' });
+    });
+    child.once('spawn', () => {
+      if (settled) return;
+      settled = true;
+      child.unref();
+      resolve({ success: true, pid: child.pid });
+    });
+  });
+}
+
+function buildSanitizedLaunchEnv(extraEnv: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of Object.keys(cleanEnv)) {
+    if (
+      key.startsWith('ELECTRON_') ||
+      key.startsWith('CHROME_') ||
+      key.startsWith('VITE_') ||
+      key === 'ORIGINAL_XDG_CURRENT_DESKTOP'
+    ) {
+      delete cleanEnv[key];
+    }
+  }
+  return { ...cleanEnv, ...extraEnv };
+}
+
 function isSafeHttpUrl(rawUrl: unknown): rawUrl is string {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
   try {
@@ -181,7 +245,40 @@ async function fetchWithTimeout(
   }
 }
 
+function clearModIconCacheForDir(dirPath: string) {
+  const prefix = path.resolve(dirPath) + path.sep;
+  for (const cacheKey of modIconCache.keys()) {
+    if (cacheKey.startsWith(prefix)) {
+      modIconCache.delete(cacheKey);
+    }
+  }
+}
+
+function extractBalancedDivInner(html: string, startMarkerRegex: RegExp): string | null {
+  const match = startMarkerRegex.exec(html);
+  if (!match) return null;
+  let depth = 1;
+  let idx = match.index + match[0].length;
+  const contentStart = idx;
+  const tagRegex = /<\/?div\b[^>]*>/gi;
+  tagRegex.lastIndex = idx;
+  let tag: RegExpExecArray | null;
+  while ((tag = tagRegex.exec(html)) !== null) {
+    if (tag[0].startsWith('</')) {
+      depth--;
+      if (depth === 0) {
+        return html.slice(contentStart, tag.index);
+      }
+    } else if (!tag[0].endsWith('/>')) {
+      depth++;
+    }
+  }
+  return null;
+}
+
 function moveDirSync(src: string, dst: string) {
+  clearModIconCacheForDir(src);
+  clearModIconCacheForDir(dst);
   if (fs.existsSync(dst)) {
     fs.rmSync(dst, { recursive: true, force: true });
   }
@@ -277,13 +374,29 @@ function ensureDirectories() {
   cleanCorruptMods();
 }
 
-// Auto-detect Balatro.app
+// Auto-detect Balatro.app (checks default Steam, libraryfolders.vdf secondary SSD libraries, and Applications)
 function autoDetectGame(): string | null {
-  const candidates = [
+  const candidates: string[] = [
     path.join(os.homedir(), 'Library', 'Application Support', 'Steam', 'steamapps', 'common', 'Balatro', 'Balatro.app'),
-    path.join(os.homedir(), 'Applications', 'Balatro.app'),
-    '/Applications/Balatro.app',
   ];
+
+  const vdfPath = path.join(os.homedir(), 'Library', 'Application Support', 'Steam', 'steamapps', 'libraryfolders.vdf');
+  if (fs.existsSync(vdfPath)) {
+    try {
+      const vdfContent = fs.readFileSync(vdfPath, 'utf-8');
+      for (const libRoot of parseSteamLibraryPaths(vdfContent)) {
+        const candidate = path.join(libRoot, 'steamapps', 'common', 'Balatro', 'Balatro.app');
+        if (!candidates.includes(candidate)) {
+          candidates.push(candidate);
+        }
+      }
+    } catch {}
+  }
+
+  candidates.push(
+    path.join(os.homedir(), 'Applications', 'Balatro.app'),
+    '/Applications/Balatro.app'
+  );
 
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {
@@ -320,9 +433,9 @@ function createWindow() {
     show: false,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 16 },
-    backgroundColor: '#0e1c17',
+    backgroundColor: '#374244',
     transparent: false,
-    title: 'Balatro Mods',
+    title: 'JimboOS',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -392,7 +505,7 @@ if (!gotTheLock) {
             responseHeaders: {
               ...details.responseHeaders,
               'Content-Security-Policy': [
-                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
               ],
             },
           });
@@ -468,17 +581,7 @@ async function installLovelyInternal(): Promise<InstallResult> {
     fs.writeFileSync(path.join(lovelyDir, 'version.txt'), tagName);
 
     const gamePath = getResolvedGamePath();
-    if (gamePath && fs.existsSync(gamePath)) {
-      try {
-        const parentDir = path.dirname(gamePath);
-        const parentDylib = path.join(parentDir, 'liblovely.dylib');
-        fs.copyFileSync(dylibPath, parentDylib);
-        removeQuarantine(parentDylib);
-        fs.chmodSync(parentDylib, 0o755);
-      } catch (e) {
-        console.warn('Could not mirror liblovely to game parent directory:', e);
-      }
-    }
+    mirrorLovelyToGameParent(dylibPath, gamePath);
 
     return { success: true, modName: 'Lovely Injector', modId: tagName };
   } catch (err: any) {
@@ -584,6 +687,12 @@ function registerIpcHandlers() {
             steamoddedVersion = data.version_number || data.version || null;
           } catch {}
         }
+        if (!steamoddedVersion) {
+          const luaHeader = readSteamoddedLuaHeader(p);
+          if (luaHeader?.version) {
+            steamoddedVersion = luaHeader.version;
+          }
+        }
         break;
       }
     }
@@ -622,13 +731,7 @@ function registerIpcHandlers() {
 
       const lovelyDylib = getLovelyDylibPath();
       if (fs.existsSync(lovelyDylib)) {
-        try {
-          const targetDir = path.dirname(selected);
-          const targetDylib = path.join(targetDir, 'liblovely.dylib');
-          fs.copyFileSync(lovelyDylib, targetDylib);
-          removeQuarantine(targetDylib);
-          fs.chmodSync(targetDylib, 0o755);
-        } catch {}
+        mirrorLovelyToGameParent(lovelyDylib, selected);
       }
       return { path: selected, canceled: false };
     }
@@ -675,6 +778,27 @@ function registerIpcHandlers() {
     return { lovelyLatestVersion, steamoddedLatestVersion };
   });
 
+  // 3c. Check Latest JimboOS Release (once on startup, silent on failure)
+  ipcMain.handle('app:check-update', async () => {
+    const currentVersion = app.getVersion();
+    const releaseUrl = 'https://github.com/05digit/jimbo-os/releases/latest';
+    try {
+      const res = await fetchWithTimeout(
+        'https://api.github.com/repos/05digit/jimbo-os/releases/latest',
+        {},
+        10_000
+      );
+      if (!res.ok) {
+        return { currentVersion, latestVersion: null, releaseUrl };
+      }
+      const data = await res.json();
+      const latestVersion = typeof data?.tag_name === 'string' ? data.tag_name : null;
+      return { currentVersion, latestVersion, releaseUrl };
+    } catch {
+      return { currentVersion, latestVersion: null, releaseUrl };
+    }
+  });
+
   // 4. Install / Update Steamodded
   ipcMain.handle('core:install-steamodded', async (): Promise<InstallResult> => {
     const tempZip = path.join(os.tmpdir(), `steamodded-${Date.now()}.zip`);
@@ -719,7 +843,7 @@ function registerIpcHandlers() {
       extractZipSafely(zip, tempExtract);
 
       const items = fs.readdirSync(tempExtract).filter((f) => !f.startsWith('.') && f !== '__MACOSX');
-      if (items.length > 0 && fs.statSync(path.join(tempExtract, items[0])).isDirectory()) {
+      if (items.length === 1 && fs.statSync(path.join(tempExtract, items[0])).isDirectory()) {
         const innerDir = path.join(tempExtract, items[0]);
         moveDirSync(innerDir, targetDir);
       } else {
@@ -766,36 +890,34 @@ function registerIpcHandlers() {
         return { success: false, error: 'Balatro.app was not found. Please click "Change Location" to locate Balatro.app.' };
       }
 
-      const macOsPattern = `${path.basename(gamePath)}/Contents/MacOS/`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      try {
-        const runningPids = execFileSync('pgrep', ['-f', macOsPattern], {
-          encoding: 'utf-8',
-          timeout: 2000,
-        }).trim();
-        if (runningPids.length > 0) {
-          return {
-            success: false,
-            error: 'Balatro is already running. Close Balatro first before launching again.',
-          };
+      const launchConfig = resolveBalatroLaunchConfig(
+        gamePath,
+        getMachOArchs,
+        process.env.DYLD_LIBRARY_PATH
+      );
+
+      for (const runningPattern of launchConfig.runningPatterns) {
+        try {
+          const runningPids = execFileSync('pgrep', ['-f', runningPattern], {
+            encoding: 'utf-8',
+            timeout: 2000,
+          }).trim();
+          if (runningPids.length > 0) {
+            return {
+              success: false,
+              error: 'Balatro is already running. Close Balatro first before launching again.',
+            };
+          }
+        } catch {
+          // pgrep exits non-zero when Balatro is not running
         }
-      } catch {
-        // pgrep exits non-zero when Balatro is not running
       }
 
       const targetArch = isHostArm64() ? 'arm64' : 'x86_64';
-      const macOsDir = path.join(gamePath, 'Contents', 'MacOS');
-      let executable = '';
-      if (fs.existsSync(macOsDir)) {
-        const files = fs.readdirSync(macOsDir);
-        const binaryName = files.includes('love')
-          ? 'love'
-          : files.includes('Balatro')
-          ? 'Balatro'
-          : files[0] || 'love';
-        executable = path.join(macOsDir, binaryName);
-      }
-      const execArchs = executable && fs.existsSync(executable) ? getMachOArchs(executable) : [];
-      const launchArch = execArchs.includes(targetArch) ? targetArch : null;
+      const launchArch =
+        launchConfig.canUseOpenArch && launchConfig.execArchs.includes(targetArch)
+          ? targetArch
+          : null;
 
       if (modded) {
         cleanCorruptMods();
@@ -804,13 +926,17 @@ function registerIpcHandlers() {
           return { success: false, error: 'Lovely Injector (liblovely.dylib) is missing. Click "Install" first.' };
         }
 
-        if (!executable || !fs.existsSync(executable)) {
+        if (!launchConfig.executable || !fs.existsSync(launchConfig.executable)) {
           return { success: false, error: `Executable not found inside ${gamePath}.` };
         }
 
         // Repair wrong-architecture liblovely.dylib (e.g., x86_64 dylib on Apple Silicon)
-        const dylibArchs = getMachOArchs(lovelyDylib);
-        if (dylibArchs.length > 0 && !dylibArchs.includes(targetArch)) {
+        const requiredArch =
+          launchConfig.execArchs.length === 0 || launchConfig.execArchs.includes(targetArch)
+            ? targetArch
+            : launchConfig.execArchs[0];
+        let dylibArchs = getMachOArchs(lovelyDylib);
+        if (requiredArch === targetArch && dylibArchs.length > 0 && !dylibArchs.includes(targetArch)) {
           const repairRes = await installLovelyInternal();
           if (!repairRes.success) {
             return {
@@ -818,14 +944,37 @@ function registerIpcHandlers() {
               error: `Lovely architecture mismatch (expected ${targetArch}, found ${dylibArchs.join('/')}) and auto-repair failed: ${repairRes.error}`,
             };
           }
+          dylibArchs = getMachOArchs(lovelyDylib);
+        }
+        if (dylibArchs.length > 0 && !dylibArchs.includes(requiredArch)) {
+          return {
+            success: false,
+            error: `Balatro binary (${launchConfig.execArchs.join('/')}) does not match liblovely.dylib (${dylibArchs.join('/')}).`,
+          };
         }
 
         removeQuarantine(lovelyDylib);
 
-        // Prefer macOS LaunchServices (`open -n -a ... --arch ... --env ...`) so Balatro runs in its own foreground app coalition & triggers Game Mode instead of inheriting Electron/Rosetta
-        const openArgs = ['-n', '-a', gamePath];
+        // Wrapper bundles (e.g. outer shell/emu launcher + Contents/Game/Balatro.app) strip DYLD_*
+        // through their outer launcher, so execute the nested Mach-O binary directly with wrapper env & cwd.
+        if (launchConfig.isWrapped) {
+          return await spawnDetachedChecked(launchConfig.executable, [], {
+            cwd: launchConfig.cwd,
+            env: buildSanitizedLaunchEnv({
+              ...launchConfig.extraEnv,
+              DYLD_INSERT_LIBRARIES: lovelyDylib,
+            }),
+          });
+        }
+
+        // Standard bundles: prefer macOS LaunchServices (`open -n -a ... --arch ... --env ...`)
+        // so Balatro runs in its own foreground app coalition & triggers Game Mode.
+        const openArgs = ['-n', '-a', launchConfig.launchAppPath];
         if (launchArch) {
           openArgs.push('--arch', launchArch);
+        }
+        for (const [key, value] of Object.entries(launchConfig.extraEnv)) {
+          openArgs.push('--env', `${key}=${value}`);
         }
         openArgs.push('--env', `DYLD_INSERT_LIBRARIES=${lovelyDylib}`);
 
@@ -834,32 +983,13 @@ function registerIpcHandlers() {
           return { success: true };
         } catch (openErr) {
           console.warn('LaunchServices open --env failed, falling back to sanitized spawn:', openErr);
-          const parentDir = path.dirname(gamePath);
-          const cleanEnv: NodeJS.ProcessEnv = { ...process.env, DYLD_INSERT_LIBRARIES: lovelyDylib };
-          for (const key of Object.keys(cleanEnv)) {
-            if (
-              key.startsWith('ELECTRON_') ||
-              key.startsWith('CHROME_') ||
-              key.startsWith('VITE_') ||
-              key === 'ORIGINAL_XDG_CURRENT_DESKTOP'
-            ) {
-              delete cleanEnv[key];
-            }
-          }
-
-          const useArchWrapper = Boolean(launchArch && process.arch !== (launchArch === 'arm64' ? 'arm64' : 'x64'));
-          const spawnCmd = useArchWrapper ? '/usr/bin/arch' : executable;
-          const spawnArgs = useArchWrapper ? [`-${launchArch}`, executable] : [];
-
-          const child = spawn(spawnCmd, spawnArgs, {
-            cwd: parentDir,
-            detached: true,
-            stdio: 'ignore',
-            env: cleanEnv,
+          return await spawnDetachedChecked(launchConfig.executable, [], {
+            cwd: launchConfig.cwd,
+            env: buildSanitizedLaunchEnv({
+              ...launchConfig.extraEnv,
+              DYLD_INSERT_LIBRARIES: lovelyDylib,
+            }),
           });
-          child.unref();
-
-          return { success: true, pid: child.pid };
         }
       } else {
         const vanillaArgs = ['-a', gamePath];
@@ -903,10 +1033,12 @@ function registerIpcHandlers() {
       const isFramework = folderName.toLowerCase() === 'steamodded' || folderName.toLowerCase() === 'smods';
 
       const manifestPath = path.join(fullPath, 'manifest.json');
+      let hasManifest = false;
       if (fs.existsSync(manifestPath)) {
         try {
           const raw = fs.readFileSync(manifestPath, 'utf-8');
           const mf = JSON.parse(raw);
+          hasManifest = true;
           if (mf.name) name = mf.name;
           if (mf.version_number) version = mf.version_number;
           else if (mf.version) version = mf.version;
@@ -915,6 +1047,18 @@ function registerIpcHandlers() {
           if (mf.website_url) websiteUrl = mf.website_url;
           if (Array.isArray(mf.dependencies)) dependencies = mf.dependencies;
         } catch {}
+      }
+
+      // Fall back to legacy Steamodded Lua comment headers when manifest.json is missing or sparse
+      if (!hasManifest || version === '1.0.0' || author === 'Community' || description === 'Balatro mod' || dependencies.length === 0) {
+        const luaHeader = readSteamoddedLuaHeader(fullPath);
+        if (luaHeader) {
+          if (!hasManifest && luaHeader.name) name = luaHeader.name;
+          if (version === '1.0.0' && luaHeader.version) version = luaHeader.version;
+          if (author === 'Community' && luaHeader.author) author = luaHeader.author;
+          if (description === 'Balatro mod' && luaHeader.description) description = luaHeader.description;
+          if (dependencies.length === 0 && luaHeader.dependencies?.length) dependencies = luaHeader.dependencies;
+        }
       }
 
       // Read local icon if present (with mtime cache to avoid repeated PNG base64 encoding)
@@ -1023,7 +1167,7 @@ function registerIpcHandlers() {
 
       const entries = fs.readdirSync(fromDir);
       for (const entry of entries) {
-        if (entry.startsWith('.') || entry.toLowerCase() === 'lovely') continue;
+        if (entry.startsWith('.') || entry.toLowerCase() === 'lovely' || entry === '__MACOSX') continue;
         if (!enable && (entry.toLowerCase() === 'steamodded' || entry.toLowerCase() === 'smods')) continue;
         const src = resolveSafeChildPath(fromDir, entry);
         const dst = resolveSafeChildPath(toDir, entry);
@@ -1094,12 +1238,12 @@ function registerIpcHandlers() {
     }
   });
 
-  // 10. Import Local .zip (File Dialog)
+  // 10. Import Local .zip (File Dialog with multi-select support)
   ipcMain.handle('mods:import-zip', async (): Promise<InstallResult> => {
     if (!mainWindow) return { success: false, error: 'No main window available.' };
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'Import Balatro Mod (.zip)',
-      properties: ['openFile'],
+      title: 'Import Balatro Mod(s) (.zip)',
+      properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Zip Archive', extensions: ['zip'] }],
     });
 
@@ -1107,7 +1251,34 @@ function registerIpcHandlers() {
       return { success: false, error: 'Canceled by user' };
     }
 
-    return extractZipToMods(res.filePaths[0]);
+    if (res.filePaths.length === 1) {
+      return extractZipToMods(res.filePaths[0]);
+    }
+
+    let importedCount = 0;
+    let failedCount = 0;
+    let lastModName = '';
+    let lastError = '';
+    for (const filePath of res.filePaths) {
+      const r = extractZipToMods(filePath);
+      if (r.success) {
+        importedCount++;
+        lastModName = r.modName || path.basename(filePath, '.zip');
+      } else {
+        failedCount++;
+        lastError = r.error || lastError;
+      }
+    }
+
+    if (importedCount === 0) {
+      return { success: false, error: lastError || 'Failed to extract selected .zip files.' };
+    }
+    return {
+      success: true,
+      modName: lastModName,
+      count: importedCount,
+      failedCount,
+    };
   });
 
   // 10b. Import Local .zip by absolute path (for Drag & Drop)
@@ -1290,7 +1461,12 @@ function registerIpcHandlers() {
   });
 
   // 14. Install Mod from Direct URL
-  ipcMain.handle('mods:install-from-url', async (_, { url, name, author, version, description, repoUrl }): Promise<InstallResult> => {
+  ipcMain.handle(
+    'mods:install-from-url',
+    async (
+      _,
+      { url, name, author, version, description, repoUrl, dependencies, requiresSteamodded }
+    ): Promise<InstallResult> => {
     const tempZip = path.join(os.tmpdir(), `urlmod-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.zip`);
     const tempExtract = path.join(os.tmpdir(), `urlextract-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
@@ -1333,6 +1509,9 @@ function registerIpcHandlers() {
           currentMf = JSON.parse(fs.readFileSync(mfPath, 'utf-8'));
         } catch {}
       }
+      const normalizedDeps = Array.isArray(dependencies)
+        ? dependencies.filter((d): d is string => typeof d === 'string' && d.trim().length > 0)
+        : undefined;
       currentMf = {
         ...currentMf,
         name: currentMf.name || folderName,
@@ -1340,7 +1519,13 @@ function registerIpcHandlers() {
         description: currentMf.description || description || folderName,
         author: currentMf.author || currentMf.owner || author || 'Community',
         website_url: currentMf.website_url || repoUrl || url,
-        dependencies: currentMf.dependencies || ['Steamodded'],
+        dependencies:
+          currentMf.dependencies ||
+          (normalizedDeps !== undefined
+            ? normalizedDeps
+            : requiresSteamodded === false
+            ? []
+            : ['Steamodded']),
       };
       fs.writeFileSync(mfPath, JSON.stringify(currentMf, null, 2));
 
@@ -1366,20 +1551,47 @@ function registerIpcHandlers() {
     let isInstalled = false;
     let isEnabled = false;
 
-    try {
-      const enabledPath = resolveSafeChildPath(modsDir, modId);
-      const disabledPath = resolveSafeChildPath(disabledDir, modId);
-      if (fs.existsSync(enabledPath)) {
-        targetDir = enabledPath;
-        isInstalled = true;
-        isEnabled = true;
-      } else if (fs.existsSync(disabledPath)) {
-        targetDir = disabledPath;
-        isInstalled = true;
-        isEnabled = false;
-      }
-    } catch {
-      isInstalled = false;
+    let resolvedLocalId = modId;
+    const tryLocateLocal = (dir: string, enabledFlag: boolean): boolean => {
+      try {
+        const exact = resolveSafeChildPath(dir, modId);
+        if (fs.existsSync(exact)) {
+          targetDir = exact;
+          isInstalled = true;
+          isEnabled = enabledFlag;
+          resolvedLocalId = modId;
+          return true;
+        }
+      } catch {}
+
+      if (!fs.existsSync(dir)) return false;
+      const targetLoose = normalizeModMatchKey(name || modId);
+      const idLoose = normalizeModMatchKey(modId);
+      if (targetLoose.length < 3 && idLoose.length < 3) return false;
+      try {
+        for (const entry of fs.readdirSync(dir)) {
+          if (entry.startsWith('.') || entry === '__MACOSX') continue;
+          const entryLoose = normalizeModMatchKey(entry);
+          if (
+            (targetLoose.length >= 3 && entryLoose === targetLoose) ||
+            (idLoose.length >= 3 && entryLoose === idLoose)
+          ) {
+            const candidate = path.join(dir, entry);
+            if (fs.statSync(candidate).isDirectory()) {
+              targetDir = candidate;
+              isInstalled = true;
+              isEnabled = enabledFlag;
+              resolvedLocalId = entry;
+              return true;
+            }
+          }
+        }
+      } catch {}
+      return false;
+    };
+
+    if (!tryLocateLocal(modsDir, true)) {
+      tryLocateLocal(disabledDir, false);
     }
 
     let modName = name || modId;
@@ -1397,9 +1609,11 @@ function registerIpcHandlers() {
 
     if (isInstalled) {
       const mfPath = path.join(targetDir, 'manifest.json');
+      let hasManifest = false;
       if (fs.existsSync(mfPath)) {
         try {
           const mf = JSON.parse(fs.readFileSync(mfPath, 'utf-8'));
+          hasManifest = true;
           if (mf.name) modName = mf.name;
           if (mf.author) author = mf.author;
           else if (mf.owner) author = mf.owner;
@@ -1409,6 +1623,17 @@ function registerIpcHandlers() {
           if (mf.website_url) websiteUrl = mf.website_url;
           if (Array.isArray(mf.dependencies)) dependenciesRaw = mf.dependencies;
         } catch {}
+      }
+
+      if (!hasManifest || !description || author === 'Community' || version === '1.0.0' || dependenciesRaw.length === 0) {
+        const luaHeader = readSteamoddedLuaHeader(targetDir);
+        if (luaHeader) {
+          if (!hasManifest && luaHeader.name) modName = luaHeader.name;
+          if (version === '1.0.0' && luaHeader.version) version = luaHeader.version;
+          if (author === 'Community' && luaHeader.author) author = luaHeader.author;
+          if (!description && luaHeader.description) description = luaHeader.description;
+          if (dependenciesRaw.length === 0 && luaHeader.dependencies?.length) dependenciesRaw = luaHeader.dependencies;
+        }
       }
 
       const readmeCandidates = ['README.md', 'README.txt', 'README', 'description.md'];
@@ -1428,7 +1653,8 @@ function registerIpcHandlers() {
         if (fs.existsSync(ip)) {
           try {
             const buf = fs.readFileSync(ip);
-            icon = `data:image/png;base64,${buf.toString('base64')}`;
+            const mime = ic.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+            icon = `data:${mime};base64,${buf.toString('base64')}`;
             break;
           } catch {}
         }
@@ -1465,11 +1691,11 @@ function registerIpcHandlers() {
         const res = await fetchWithTimeout(url, {}, 12_000);
         if (res.ok) {
           const html = await res.text();
-          const match =
-            html.match(/<div class=\"markdown-wrapper\">[\s\S]*?<div class=\"markdown\">([\s\S]*?)<\/div>\s*<\/div>/i) ||
-            html.match(/<div class=\"markdown\">([\s\S]*?)<\/div>/i);
-          if (match) {
-            readmeHtml = match[1];
+          const extracted =
+            extractBalancedDivInner(html, /<div class="markdown-wrapper">[\s\S]*?<div class="markdown">/i) ||
+            extractBalancedDivInner(html, /<div class="markdown">/i);
+          if (extracted) {
+            readmeHtml = extracted;
           }
         }
       } catch (e) {
@@ -1491,20 +1717,21 @@ function registerIpcHandlers() {
       }
     }
 
-    const activeLowerSet = new Set(
-      fs.existsSync(modsDir) ? fs.readdirSync(modsDir).map((f) => f.toLowerCase()) : []
-    );
-    const disabledLowerSet = new Set(
-      fs.existsSync(disabledDir) ? fs.readdirSync(disabledDir).map((f) => f.toLowerCase()) : []
-    );
+    const activeEntries = fs.existsSync(modsDir) ? fs.readdirSync(modsDir) : [];
+    const disabledEntries = fs.existsSync(disabledDir) ? fs.readdirSync(disabledDir) : [];
+    const activeLowerSet = new Set(activeEntries.map((f) => f.toLowerCase()));
+    const disabledLowerSet = new Set(disabledEntries.map((f) => f.toLowerCase()));
+    const activeLooseSet = new Set(activeEntries.map((f) => normalizeModMatchKey(f)));
+    const disabledLooseSet = new Set(disabledEntries.map((f) => normalizeModMatchKey(f)));
 
     const resolvedDeps = dependenciesRaw
       .map((dep) => parseDependencyToken(dep).name)
       .filter((depName) => depName && depName.toLowerCase() !== 'balatro')
       .map((cleanName) => {
         const cleanLower = cleanName.toLowerCase();
+        const cleanLoose = normalizeModMatchKey(cleanName);
         const isSmods = cleanLower === 'steamodded' || cleanLower === 'smods';
-        const isLovely = cleanLower === 'lovely' || cleanLower === 'lovelyinjector';
+        const isLovely = cleanLoose === 'lovely' || cleanLoose === 'lovelyinjector';
 
         let installed = false;
         let enabled = false;
@@ -1518,8 +1745,12 @@ function registerIpcHandlers() {
           installed = inMods || inDisabled;
           enabled = inMods;
         } else {
-          const inMods = activeLowerSet.has(cleanLower);
-          const inDisabled = disabledLowerSet.has(cleanLower);
+          const inMods =
+            activeLowerSet.has(cleanLower) ||
+            (cleanLoose.length >= 3 && activeLooseSet.has(cleanLoose));
+          const inDisabled =
+            disabledLowerSet.has(cleanLower) ||
+            (cleanLoose.length >= 3 && disabledLooseSet.has(cleanLoose));
           installed = inMods || inDisabled;
           enabled = inMods;
         }
@@ -1532,7 +1763,7 @@ function registerIpcHandlers() {
       });
 
     return {
-      id: modId,
+      id: resolvedLocalId,
       name: modName,
       author,
       version,
