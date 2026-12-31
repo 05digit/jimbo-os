@@ -14,8 +14,8 @@ Grab the latest build from **[GitHub Releases](https://github.com/05digit/jimbo-
 
 | Mac Architecture | Download File |
 | :--- | :--- |
-| **Apple Silicon (`M1` / `M2` / `M3` / `M4+`)** | `JimboOS-<version>-arm64.dmg` (or `-arm64.zip`) |
-| **Intel (`x86_64`)** | `JimboOS-<version>-x64.dmg` (or `-x64.zip`) |
+| **Apple Silicon (`M1` / `M2` / `M3` / `M4+`)** | [`JimboOS-1.1.0-arm64.dmg`](https://github.com/05digit/jimbo-os/releases/download/v1.1.0/JimboOS-1.1.0-arm64.dmg) (or [`-arm64.zip`](https://github.com/05digit/jimbo-os/releases/download/v1.1.0/JimboOS-1.1.0-arm64.zip)) |
+| **Intel (`x86_64`)** | [`JimboOS-1.1.0-x64.dmg`](https://github.com/05digit/jimbo-os/releases/download/v1.1.0/JimboOS-1.1.0-x64.dmg) (or [`-x64.zip`](https://github.com/05digit/jimbo-os/releases/download/v1.1.0/JimboOS-1.1.0-x64.zip)) |
 
 1. Open the `.dmg` and drag **JimboOS.app** into `/Applications`.
 2. **Gatekeeper (First Launch):** Packaged builds are unsigned (`identity: null`). If macOS blocks the app or shows an *"app is damaged"* prompt, run:
@@ -28,7 +28,7 @@ Grab the latest build from **[GitHub Releases](https://github.com/05digit/jimbo-
 
 ## Features
 
-- **Zero Game-File Modification (macOS Native):** Automatically detects `Balatro.app` (Steam or standalone) and launches via LaunchServices (`open --arch`) with `DYLD_INSERT_LIBRARIES` without altering binaries inside `Balatro.app`.
+- **Zero Game-File Modification (macOS Native):** Automatically detects `Balatro.app` (Steam, including secondary libraries, or standalone — including wrapped bundles) and launches with `DYLD_INSERT_LIBRARIES` without altering binaries inside `Balatro.app`.
 - **1-Click Core Setup & Updates:** Downloads, installs, and checks for updates to [Lovely Injector](https://github.com/ethangreen-dev/lovely-injector) (`liblovely.dylib`, auto-verifying Apple Silicon vs Intel slices) and [Steamodded](https://github.com/Steamodded/smods), stripping macOS `com.apple.quarantine` attributes automatically.
 - **Loadout Management:**
   - Toggle installed mods cleanly between `~/Library/Application Support/Balatro/Mods` and `DisabledMods`.
